@@ -1,98 +1,56 @@
-HELP.md
-target/
-.mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
+# Gradle
+.gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
 
-### STS ###
-.apt_generated
-.classpath
-.factorypath
+# Maven
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE - IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# IDE - Eclipse & STS
+.settings/
 .project
-.settings
+.classpath
+.apt_generated
+.factorypath
 .springBeans
 .sts4-cache
 
-### IntelliJ IDEA ###
-.idea
-*.iws
-*.iml
-*.ipr
-
-### NetBeans ###
+# IDE - NetBeans
 /nbproject/private/
 /nbbuild/
 /dist/
 /nbdist/
 /.nb-gradle/
-build/
-!**/src/main/**/build/
-!**/src/test/**/build/
 
-### VS Code ###
+# IDE - VS Code
 .vscode/
-.target
-.idea
-.settings
-.properties
-# Maven
-target/
-pom.xml.tag
-pom.xml.releaseBackup
-pom.xml.utils_backup
-pom.xml.vnot_found
-release.properties
-dependency-reduced-pom.xml
-buildNumber.properties
-.mvn/timing.properties
-.mvn/wrapper/maven-wrapper.jar
-
-# IDE - IntelliJ
-.idea/
-*.iml
-*.iws
-*.ipr
-
-# IDE - Eclipse
-.settings/
-.project
-.classpath
 
 # Logs
 *.log
 logs/
 
-# OS Files
-.DS_Store
-Thumbs.db
-
-# IntelliJ
-.idea/
-*.iml
-
-# Maven / Gradle
-target/
-build/
-
-# Logs
-*.log
-
-# Environment variables
+# Environment & Sensitive Properties
 .env
 .env.*
-
-# Spring secrets
-application.properties
-application.yml
+application-local.properties
 application-dev.properties
 application-prod.properties
 
-# Google OAuth / Firebase / GCP
+# Google OAuth / Firebase / GCP Secrets
 credentials.json
 client_secret.json
 google-credentials.json
 service-account.json
 
-# OS files
+# OS Files
 .DS_Store
 Thumbs.db
