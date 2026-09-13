@@ -1,0 +1,4 @@
+rootProject.name = 'MiniBankRestApi'
+
+include 'MiniBankWebAppByUsingRest'
+include 'MiniBankByUsingSpring'

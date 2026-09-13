@@ -1,0 +1,4 @@
+rootProject.name = 'MiniBankWebAppByUsingRest'
+
+include ':MiniBankByUsingSpring'
+project(':MiniBankByUsingSpring').projectDir = new File('../MiniBankByUsingSpring')
