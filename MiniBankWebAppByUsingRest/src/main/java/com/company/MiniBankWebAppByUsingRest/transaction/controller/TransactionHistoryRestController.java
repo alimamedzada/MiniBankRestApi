@@ -1,40 +1,32 @@
 package com.company.MiniBankWebAppByUsingRest.transaction.controller;
 
-import com.company.MiniBankByUsingSpring.customers.entity.Customers;
-import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
-import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
-import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
-import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.ResponseDTO;
-import com.company.MiniBankWebAppByUsingRest.transaction.dto.TransactionDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.TransactionHistoryResponseDTO;
-import com.company.MiniBankWebAppByUsingRest.transaction.mapper.TransactionMapper;
+import com.company.MiniBankWebAppByUsingRest.transaction.service.inter.TransactionHistoryQueryServiceInter;
+import com.company.MiniBankWebAppByUsingRest.transaction.service.inter.TransactionPdfExportServiceInter;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
-import java.util.ArrayList;
-import java.util.List;
+import java.time.LocalDate;
 
 @RestController
 public class TransactionHistoryRestController {
 
-    private final CustomerServiceInter cService;
-    private final CustomersMapper cMapper;
-    private final TransactionMapper tMapper;
-    private final TransactionServiceInter tService;
+    private final TransactionHistoryQueryServiceInter historyQueryService;
+    private final TransactionPdfExportServiceInter pdfExportService;
 
-    public TransactionHistoryRestController(CustomerServiceInter cService,
-                                            CustomersMapper cMapper,
-                                            TransactionMapper tMapper,
-                                            TransactionServiceInter tService) {
-        this.cMapper = cMapper;
-        this.cService = cService;
-        this.tMapper = tMapper;
-        this.tService = tService;
+    public TransactionHistoryRestController(TransactionHistoryQueryServiceInter historyQueryService,
+                                            TransactionPdfExportServiceInter pdfExportService) {
+        this.historyQueryService = historyQueryService;
+        this.pdfExportService = pdfExportService;
     }
 
     @GetMapping("/transaction-history")
@@ -44,61 +36,44 @@ public class TransactionHistoryRestController {
             @RequestParam(required = false) String type,
             Principal principal
     ) {
-        if (principal == null) {
+        String username = extractAuthenticatedUsername(principal);
+        TransactionHistoryResponseDTO thDto = historyQueryService.getFilteredHistory(username, keyword, date, type);
+        return ResponseEntity.ok(ResponseDTO.of(thDto));
+    }
+
+    @GetMapping(value = "/transaction-history/export/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> exportTransactionHistoryPdf(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String date,
+            @RequestParam(required = false) String type,
+            Principal principal
+    ) {
+        String username = extractAuthenticatedUsername(principal);
+        TransactionHistoryResponseDTO history = historyQueryService.getFilteredHistory(username, keyword, date, type);
+
+        byte[] pdfBytes = pdfExportService.generateStatementPdf(
+                history.getCustomer(),
+                history.getFilteredList(),
+                keyword,
+                date,
+                type
+        );
+
+        String filename = "minibank-statement-" + LocalDate.now() + ".pdf";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+        headers.setCacheControl(CacheControl.noStore().getHeaderValue());
+
+        return ResponseEntity.ok()
+                .headers(headers)
+                .body(pdfBytes);
+    }
+
+    private String extractAuthenticatedUsername(Principal principal) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
             throw new InvalidAuthenticationException("Authenticated user not found!");
         }
-
-        Customers customerEntity = cService.findCustomerByUsername(principal.getName());
-        if (customerEntity == null) {
-            throw new InvalidAuthenticationException("Customer not found!");
-        }
-
-        CustomersDTO customer = cMapper.toDto(customerEntity);
-        List<TransactionDTO> listT = tMapper.toDtoList(
-                tService.getTransactionsByCustomerId(customerEntity.getCustomerId()));
-
-        for (TransactionDTO tDto : listT) {
-            tDto.setTransactionType(
-                    tService.resolveTransactionType(
-                            tDto.getFromAccountId(),
-                            tDto.getToIban(),
-                            customerEntity.getAccounts()
-                    )
-            );
-        }
-
-        List<TransactionDTO> filteredList = new ArrayList<>();
-        for (TransactionDTO t : listT) {
-            boolean matchKeyword = true;
-            boolean matchType = true;
-            boolean matchDate = true;
-            if (keyword != null && !keyword.trim().isEmpty()) {
-                String lowerKeyword = keyword.trim().toLowerCase();
-                boolean inDesc = t.getDescription() != null && t.getDescription().toLowerCase().contains(lowerKeyword);
-                boolean inIban = t.getToIban() != null && t.getToIban().toLowerCase().contains(lowerKeyword);
-                if (!inDesc && !inIban) {
-                    matchKeyword = false;
-                }
-            }
-            if (type != null && !type.trim().isEmpty() && !"ALL".equalsIgnoreCase(type.trim())) {
-                if (t.getTransactionType() == null || !t.getTransactionType().equalsIgnoreCase(type.trim())) {
-                    matchType = false;
-                }
-            }
-            if (date != null && !date.trim().isEmpty()) {
-                if (t.getTransactionDate() == null || !t.getTransactionDate().toLocalDate().toString().equals(date.trim())) {
-                    matchDate = false;
-                }
-            }
-            if (matchDate && matchType && matchKeyword) {
-                filteredList.add(t);
-            }
-        }
-
-        TransactionHistoryResponseDTO thDto = new TransactionHistoryResponseDTO();
-        thDto.setCustomer(customer);
-        thDto.setFilteredList(filteredList);
-
-        return ResponseEntity.ok(ResponseDTO.of(thDto));
+        return principal.getName();
     }
 }

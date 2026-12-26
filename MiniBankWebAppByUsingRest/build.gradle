@@ -43,6 +43,9 @@ dependencies {
     // Daxili Modul Asılılığı (Daxili layihəyə istinad)
     implementation project(':MiniBankByUsingSpring')
 
+    // PDF Export (OpenPDF)
+    implementation 'com.github.librepdf:openpdf:2.0.3'
+
     // Testing
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
