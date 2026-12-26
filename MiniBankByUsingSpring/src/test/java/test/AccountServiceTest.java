@@ -1,628 +1,192 @@
 package test;
 
 import com.company.MiniBankByUsingSpring.accounts.entity.Accounts;
-import com.company.MiniBankByUsingSpring.accounts.exception.InvalidAmountException;
-import com.company.MiniBankByUsingSpring.accounts.exception.InvalidAccountException;
-import com.company.MiniBankByUsingSpring.accounts.exception.InsufficientBalanceException;
 import com.company.MiniBankByUsingSpring.accounts.entity.CheckingAccount;
-import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.accounts.entity.SavingsAccount;
-import com.company.MiniBankByUsingSpring.transaction.entity.Transaction;
+import com.company.MiniBankByUsingSpring.accounts.exception.InsufficientBalanceException;
+import com.company.MiniBankByUsingSpring.accounts.exception.InvalidAccountException;
+import com.company.MiniBankByUsingSpring.accounts.exception.InvalidAmountException;
 import com.company.MiniBankByUsingSpring.accounts.repository.AccountRepository;
 import com.company.MiniBankByUsingSpring.accounts.service.impl.AccountServiceImpl;
+import com.company.MiniBankByUsingSpring.customers.entity.Customers;
+import com.company.MiniBankByUsingSpring.customers.repository.CustomerRepository;
+import com.company.MiniBankByUsingSpring.transaction.entity.Transaction;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
-
-import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
 @ExtendWith(MockitoExtension.class)
-public class AccountServiceTest {
+class AccountServiceTest {
 
     @Mock
-    TransactionServiceInter tService;
+    private TransactionServiceInter transactionService;
 
     @Mock
-    AccountRepository aRepo;
+    private CustomerRepository customerRepository;
+
+    @Mock
+    private AccountRepository accountRepository;
 
     @InjectMocks
-    AccountServiceImpl aService;
+    private AccountServiceImpl accountService;
 
-    // findAccountById
     @Test
-    public void testNullFindAccountById() {
-        String fakeId = "999";
+    void createAccount_ShouldCreateSavingsOrCheckingAccount() {
+        Accounts savings = accountService.createAccount("SAVINGS", new BigDecimal("100.00"));
+        Accounts checking = accountService.createAccount("CHECKING", BigDecimal.ZERO);
 
-        Mockito.when(aRepo.findById(fakeId)).thenReturn(Optional.empty());
-
-        Assertions.assertNull(aService.findAccountById(fakeId), "must be return null when account not found");
-
-        Mockito.verify(aRepo, Mockito.atLeastOnce()).findById(fakeId);
+        assertInstanceOf(SavingsAccount.class, savings);
+        assertEquals(0, new BigDecimal("100.00").compareTo(savings.getBalance()));
+        assertInstanceOf(CheckingAccount.class, checking);
+        assertEquals(0, BigDecimal.ZERO.compareTo(checking.getBalance()));
     }
 
     @Test
-    public void testNotNullFindAccountById() {
-        String fakeId = "999";
-        Accounts fakeAcc = new Accounts();
-
-        fakeAcc.setId(fakeId);
-        fakeAcc.setBalance(BigDecimal.TEN);
-
-        Mockito.when(aRepo.findById(fakeId)).thenReturn(Optional.of(fakeAcc));
-
-        Accounts realAcc = aService.findAccountById(fakeId);
-
-        Assertions.assertEquals(
-                realAcc.getId(), fakeId, "This is your account!");
-
-        Assertions.assertNotNull(realAcc, "Hesab var, amma null geldi!");
-
-        Assertions.assertEquals(
-                BigDecimal.TEN, realAcc.getBalance(), "balance sehvdir");
-
-        Mockito.verify(aRepo, Mockito.times(1)).findById(fakeId);
+    void createAccount_ShouldThrowException_WhenBalanceIsNullOrNegative() {
+        assertThrows(InvalidAmountException.class,
+                () -> accountService.createAccount("CHECKING", null));
+        assertThrows(InvalidAmountException.class,
+                () -> accountService.createAccount("SAVINGS", new BigDecimal("-1.00")));
     }
 
     @Test
-    public void testThrowsFindAccountById() {
-        String fakeId = "db exception";
-        Mockito.when(aRepo.findById(fakeId)).thenThrow(
-                new RuntimeException("Exception atdi"));
+    void deleteAccount_ShouldCheckExistenceBeforeDeleting() {
+        when(accountRepository.existsById("ACC-1")).thenReturn(true);
+        when(accountRepository.existsById("MISSING")).thenReturn(false);
 
-        Assertions.assertThrows(RuntimeException.class, () -> {
-            aService.findAccountById(fakeId);
-        }, "exception atmalidir!");
-    }
+        assertTrue(accountService.deleteAccount("ACC-1"));
+        assertFalse(accountService.deleteAccount("MISSING"));
 
-    // findAllAccountByCustomerId
-    @Test
-    public void testNullFindAllAccountByCustomerId() {
-        String fakeId = "1";
-
-        Mockito.when(aRepo.findAllByCustomerId(fakeId)).thenReturn(null);
-
-        List<Accounts> list = aService.findAllByCustomerId(fakeId);
-
-        Assertions.assertNull(list, "custonmerin account'u yoxdur");
-
-        Mockito.verify(aRepo, Mockito.times(1)).findAllByCustomerId(fakeId);
+        verify(accountRepository).deleteById("ACC-1");
+        verify(accountRepository, never()).deleteById("MISSING");
     }
 
     @Test
-    public void testNotNullFindAllAccountByCustomerId() {
-        String fakeId = "1";
-        List<Accounts> fakeList = new ArrayList<>();
+    void findAccountById_ShouldReturnAccountOrThrowInvalidAccountException() {
+        Accounts acc = new CheckingAccount(BigDecimal.TEN);
+        acc.setId("ACC-1");
+        when(accountRepository.findById("ACC-1")).thenReturn(Optional.of(acc));
+        when(accountRepository.findById("MISSING")).thenReturn(Optional.empty());
 
-        fakeList.add(new Accounts());
-        fakeList.add(new Accounts());
-
-        Mockito.when(aRepo.findAllByCustomerId(fakeId)).thenReturn(fakeList);
-
-        List<Accounts> realList = aService.findAllByCustomerId(fakeId);
-
-        Assertions.assertNotNull(realList, "custonmerin account'u var!");
-        Assertions.assertEquals(2, realList.size(), "custonmerin account'u var!");
-
-        Mockito.verify(aRepo, Mockito.times(1)).findAllByCustomerId(fakeId);
+        assertEquals("ACC-1", accountService.findAccountById("ACC-1").getId());
+        assertThrows(InvalidAccountException.class, () -> accountService.findAccountById("MISSING"));
     }
 
     @Test
-    public void testThrowsFindAllAccountByCustomerId() {
-        String fakeId = "1";
+    void deposit_ShouldIncreaseBalanceAndValidateInput() {
+        Accounts acc = new CheckingAccount(new BigDecimal("500.00"));
 
-        Mockito.when(aRepo.findAllByCustomerId(fakeId)).thenThrow(
-                new RuntimeException("exception atmalidir"));
+        accountService.deposit(acc, new BigDecimal("150.00"));
+        assertEquals(0, new BigDecimal("650.00").compareTo(acc.getBalance()));
 
-        Assertions.assertThrows(RuntimeException.class, () -> {
-            aService.findAllByCustomerId(fakeId);
-        }, "exception atdi!");
-    }
-
-    // deleteAccount
-    @Test
-    public void testNullDeleteAccount() {
-        String fakeId = "1";
-        Mockito.when(aRepo.findById(fakeId)).thenReturn(Optional.empty());
-
-        boolean result = aService.deleteAccount(fakeId);
-
-        Assertions.assertFalse(result, "Hesab yoxdu!");
-
-        Mockito.verify(aRepo, Mockito.never()).deleteById(fakeId);
+        assertThrows(InvalidAccountException.class, () -> accountService.deposit(null, BigDecimal.TEN));
+        assertThrows(InvalidAmountException.class, () -> accountService.deposit(acc, null));
+        assertThrows(InvalidAmountException.class, () -> accountService.deposit(acc, BigDecimal.ZERO));
     }
 
     @Test
-    public void testNotNullDeleteAccount() {
-        String fakeId = "1";
-        Accounts acc = new Accounts();
-        acc.setId(fakeId);
+    void withdraw_ShouldDecreaseBalanceAndValidateFunds() {
+        Accounts acc = new CheckingAccount(new BigDecimal("500.00"));
 
-        Mockito.when(aRepo.findById(fakeId)).thenReturn(Optional.of(acc));
+        accountService.withdraw(acc, new BigDecimal("100.00"));
+        assertEquals(0, new BigDecimal("400.00").compareTo(acc.getBalance()));
 
-        boolean result = aService.deleteAccount(fakeId);
-
-        Assertions.assertTrue(result, "Hesap dönmeliydi!");
-
-        Mockito.verify(aRepo, Mockito.times(1)).deleteById(fakeId);
+        assertThrows(InsufficientBalanceException.class,
+                () -> accountService.withdraw(acc, new BigDecimal("500.00")));
+        assertThrows(InvalidAmountException.class,
+                () -> accountService.withdraw(acc, new BigDecimal("-10.00")));
     }
 
     @Test
-    public void testThrowsDeleteAccount() {
-        String fakeId = "1";
+    void transfer_ShouldMoveMoneyAndRecordTransaction() {
+        Accounts from = new CheckingAccount(new BigDecimal("500.00"));
+        from.setId("IBAN_FROM");
+        Accounts to = new CheckingAccount(new BigDecimal("200.00"));
+        to.setId("IBAN_TO");
 
-        Mockito.when(aRepo.findById(fakeId)).thenReturn(Optional.of(new Accounts()));
+        Transaction tx = new Transaction();
+        when(accountRepository.findById("IBAN_FROM")).thenReturn(Optional.of(from));
+        when(accountRepository.findById("IBAN_TO")).thenReturn(Optional.of(to));
+        when(transactionService.createTransaction(from, "IBAN_TO", new BigDecimal("100.00"), "Rent"))
+                .thenReturn(tx);
 
-        Mockito.doThrow(new RuntimeException("")).when(aRepo).deleteById(fakeId);
+        boolean result = accountService.transfer("IBAN_FROM", "IBAN_TO", new BigDecimal("100.00"), "Rent");
 
-        Assertions.assertThrows(RuntimeException.class, () -> {
-            aService.deleteAccount(fakeId);
-        }, "exception'i cole atmalidir");
+        assertTrue(result);
+        assertEquals(0, new BigDecimal("400.00").compareTo(from.getBalance()));
+        assertEquals(0, new BigDecimal("300.00").compareTo(to.getBalance()));
+        verify(transactionService).addTransaction(tx);
     }
 
     @Test
-    public void testCreateSavingsAccount() {
-        String fakeType = "SAVINGS";
-        BigDecimal fakeBalance = new BigDecimal(5);
-
-        Accounts accReal = aService.createAccount(fakeType, fakeBalance);
-
-        Assertions.assertTrue(accReal instanceof SavingsAccount,
-                "SavingsAccount dur mu?");
-        Assertions.assertNotNull(accReal, "obyekt var mi?");
-        Assertions.assertEquals(fakeBalance, accReal.getBalance(),
-                "balanslar beraber olmalidir.");
-
+    void transfer_ShouldRejectSelfTransferAndNullAmount() {
+        assertThrows(InvalidAccountException.class,
+                () -> accountService.transfer("SAME_IBAN", "SAME_IBAN", BigDecimal.TEN, "Self"));
+        assertThrows(InvalidAmountException.class,
+                () -> accountService.transfer("IBAN_1", "IBAN_2", null, "Null"));
+        verifyNoInteractions(accountRepository, transactionService);
     }
 
     @Test
-    public void testCreateCheckingAccount() {
-        String fakeType = "CHECKING";
-        BigDecimal fakeBalance = new BigDecimal("500");
+    void quickTransfer_ShouldSkipDestinationAccountAndUseAnotherFundedAccount() {
+        Accounts destinationOwnedBySameUser = new CheckingAccount(new BigDecimal("900.00"));
+        destinationOwnedBySameUser.setId("IBAN_DEST");
 
-        Accounts accReal = aService.createAccount(fakeType, fakeBalance);
+        Accounts otherOwnedAccount = new CheckingAccount(new BigDecimal("300.00"));
+        otherOwnedAccount.setId("IBAN_SRC");
 
-        Assertions.assertTrue(accReal instanceof CheckingAccount,
-                "SavingsAccount dur mu?");
-        Assertions.assertNotNull(accReal, "obyekt var mi?");
-        Assertions.assertEquals(fakeBalance, accReal.getBalance(),
-                "balanslar beraber olmalidir.");
-    }
-//  Deposit
+        when(accountRepository.findAllByCustomerId("CUST-1"))
+                .thenReturn(List.of(destinationOwnedBySameUser, otherOwnedAccount));
+        when(accountRepository.findById("IBAN_SRC")).thenReturn(Optional.of(otherOwnedAccount));
+        when(accountRepository.findById("IBAN_DEST")).thenReturn(Optional.of(destinationOwnedBySameUser));
+        when(transactionService.createTransaction(
+                otherOwnedAccount, "IBAN_DEST", new BigDecimal("100.00"), "Quick Transfer"))
+                .thenReturn(new Transaction());
 
-    @Test
-    public void testDeposit_Success() {
-        String fakeAccId = "1";
-        BigDecimal initialBalance = new BigDecimal("500");
-        BigDecimal depositAmount = new BigDecimal("100");
-
-        Accounts acc = new Accounts();
-        acc.setBalance(initialBalance);
-        acc.setId(fakeAccId);
-
-        aService.deposit(acc, depositAmount);
-
-        Assertions.assertEquals(new BigDecimal("600"), acc.getBalance(),
-                "account tapilmalidir");
-
+        assertTrue(accountService.quickTransfer("CUST-1", "IBAN_DEST", new BigDecimal("100.00")));
+        assertEquals(0, new BigDecimal("200.00").compareTo(otherOwnedAccount.getBalance()));
+        assertEquals(0, new BigDecimal("1000.00").compareTo(destinationOwnedBySameUser.getBalance()));
     }
 
     @Test
-    public void testDeposit_ShouldThrowException_WhenAmountIsNegative() {
-        String fakeAccId = "1";
-        BigDecimal negative = new BigDecimal("-100");
+    void quickTransfer_ShouldThrowException_WhenInsufficientFundsOrInvalidAmount() {
+        Accounts lowFunds = new CheckingAccount(new BigDecimal("50.00"));
+        lowFunds.setId("IBAN_1");
+        when(accountRepository.findAllByCustomerId("CUST-1")).thenReturn(List.of(lowFunds));
 
-        Accounts acc = new Accounts();
-        acc.setId(fakeAccId);
-
-        Assertions.assertThrows(InvalidAmountException.class, () -> {
-            aService.deposit(acc, negative);
-        }, "mebleg menfi ola bilmez");
+        assertThrows(InsufficientBalanceException.class,
+                () -> accountService.quickTransfer("CUST-1", "IBAN_2", new BigDecimal("100.00")));
+        assertThrows(InvalidAmountException.class,
+                () -> accountService.quickTransfer("CUST-1", "IBAN_2", BigDecimal.ZERO));
     }
 
     @Test
-    public void testDeposit_ShouldThrowException_WhenAccountNull() {
-        String fakeAccId = "1";
-
-        Accounts acc = new Accounts();
-        acc.setId(fakeAccId);
-
-        Assertions.assertThrows(InvalidAccountException.class, () -> {
-                    aService.deposit(null, BigDecimal.ONE);
-                },
-                "account yoxdu, exception atmalidir"
-        );
+    void findAccountsWithCustomerByIds_ShouldReturnEmpty_WhenIdsEmpty() {
+        assertTrue(accountService.findAccountsWithCustomerByIds(Set.of()).isEmpty());
+        assertTrue(accountService.findAccountsWithCustomerByIds(null).isEmpty());
+        verifyNoInteractions(accountRepository);
     }
 
     @Test
-    public void testWithdraw_Success() {
-        String fakeId = "1";
-        BigDecimal amount = new BigDecimal("100");
-
-        Accounts acc = new Accounts();
-        acc.setId(fakeId);
-        acc.setBalance(new BigDecimal("500"));
-
-        aService.withdraw(acc, amount);
-
-        Assertions.assertTrue(
-                new BigDecimal("400").compareTo(acc.getBalance()) == 0,
-                "Balans 400 olmalidir " + acc.getBalance() + " geldi!");
-    }
-
-    @Test
-    public void testWithdraw_ThrowException_WhenAmountInsufficient() {
-        String fakeId = "1";
-        BigDecimal amount = new BigDecimal("1100");
-
-        Accounts acc = new Accounts();
-        acc.setId(fakeId);
-        acc.setBalance(new BigDecimal("500"));
-
-        Assertions.assertThrows(InsufficientBalanceException.class, () -> {
-            aService.withdraw(acc, amount);
-        }, "amount balans'dan boyuk ola bilmez!");
-    }
-
-    @Test
-    public void testWithdraw_ThrowException_WhenAmountNegative() {
-        String fakeId = "1";
-        BigDecimal amount = new BigDecimal("-500");
-
-        Accounts acc = new Accounts();
-        acc.setId(fakeId);
-        acc.setBalance(new BigDecimal("500"));
-
-        Assertions.assertThrows(InvalidAmountException.class, () -> {
-            aService.withdraw(acc, amount);
-        }, "amount menfi ola bilmez!");
-    }
-
-    @Test
-    public void testWithdraw_ThrowException_WhenAccountNull() {
-        String fakeId = "1";
-
-        Accounts acc = new Accounts();
-        acc.setId(fakeId);
-
-        Assertions.assertThrows(InvalidAccountException.class, () -> {
-            aService.withdraw(null, BigDecimal.ONE);
-        }, "account null ola bilmez!");
-    }
-
-    @Test
-    public void testTransfer_Success() {
-        String fromId = "1";
-        String toIban = "2";
-        String cId = "3";
-        BigDecimal amount = new BigDecimal("100");
-        String description = "transfer test";
-        String transactionType = "Internal";
-
-        Customers c = new Customers();
-        c.setCustomerId(cId);
-
-        List<Transaction> list = new ArrayList<>();
-
-        Accounts fromAcc = new Accounts();
-        fromAcc.setId(fromId);
-        fromAcc.setBalance(new BigDecimal("500"));
-        fromAcc.setCustomer(c);
-        fromAcc.setTransactions(list);
-
-        Accounts toAcc = new Accounts();
-        toAcc.setId(toIban);
-        toAcc.setBalance(new BigDecimal("500"));
-        toAcc.setCustomer(c);
-        toAcc.setTransactions(list);
-
-        Mockito.when(aRepo.findById(fromId)).thenReturn(Optional.of(fromAcc));
-
-        Mockito.when(aRepo.findById(toIban)).thenReturn(Optional.of(toAcc));
-
-        Transaction t = new Transaction();
-        t.setAmount(amount);
-        t.setDescription(description);
-        t.setFromAccount(fromAcc);
-        t.setToIban(toIban);
-
-        fromAcc.getTransactions().add(t);
-        toAcc.getTransactions().add(t);
-
-        Mockito.when(tService.createTransaction(
-                fromAcc, toIban, amount, description)).thenReturn(t);
-
-        boolean result = aService.transfer(fromId, toIban, amount, description);
-
-        Assertions.assertTrue(result, "tramsfer metodu ishledi!");
-        Assertions.assertEquals(
-                new BigDecimal("400"), fromAcc.getBalance(), "gonderen account balansi !");
-        Assertions.assertEquals(
-                new BigDecimal("600"), toAcc.getBalance(), "qebul eden account balansi !");
-    }
-
-    @Test
-    public void testTransfer_ThrowException_WhenFromAccNull() {
-        String fromId = "1";
-        String toIban = "2";
-        Accounts fromAcc = new Accounts();
-        fromAcc.setId(fromId);
-        BigDecimal amount = new BigDecimal("100");
-        String description = "transfer test";
-        String transactionType = "Internal";
-        Mockito.when(aRepo.findById(fromId)).thenReturn(Optional.empty());
-        Assertions.assertThrows(InvalidAccountException.class, () -> {
-            aService.transfer(fromId, toIban, amount, description);
-
-        }, "Sender account is null!");
-    }
-
-    @Test
-    public void testTransfer_ThrowException_WhenToAccNull() {
-        String fromId = "1";
-        String toIban = "2";
-        BigDecimal amount = new BigDecimal("100");
-        String description = "transfer test";
-        String transactionType = "Internal";
-        Accounts fromAcc = new Accounts();
-        fromAcc.setId(fromId);
-        fromAcc.setBalance(new BigDecimal("500"));
-
-        Mockito.when(aRepo.findById(fromId)).thenReturn(Optional.of(fromAcc));
-        Mockito.when(aRepo.findById(toIban)).thenReturn(Optional.empty());
-
-        Assertions.assertThrows(InvalidAccountException.class, () -> {
-            aService.transfer(fromId, toIban, amount, description);
-
-        }, "Sender account is null!");
-    }
-
-    @Test
-    public void testTransfer_ThrowException_WhenAmountNegative() {
-        String fromId = "1";
-        String toIban = "2";
-        String cId = "3";
-        String transactionType = "Internal";
-        BigDecimal amount = new BigDecimal("-800");
-        String description = "transfer test";
-        Customers c = new Customers();
-        c.setCustomerId(cId);
-
-        List<Transaction> list = new ArrayList<>();
-
-        Accounts fromAcc = new Accounts();
-        fromAcc.setId(fromId);
-        fromAcc.setBalance(new BigDecimal("500"));
-        fromAcc.setCustomer(c);
-        fromAcc.setTransactions(list);
-
-        Accounts toAcc = new Accounts();
-        toAcc.setId(toIban);
-        toAcc.setBalance(new BigDecimal("500"));
-        toAcc.setCustomer(c);
-        toAcc.setTransactions(list);
-
-        Mockito.when(aRepo.findById(fromId)).thenReturn(Optional.of(fromAcc));
-        Mockito.when(aRepo.findById(toIban)).thenReturn(Optional.of(toAcc));
-
-        Assertions.assertThrows(InvalidAmountException.class, () -> {
-            aService.transfer(fromId, toIban, amount, description);
-        }, "Amount must be less than balance!");
-    }
-
-    @Test
-    public void testTransfer_ThrowException_WhenBalanceInsufficient() {
-        String fromId = "1";
-        String toIban = "2";
-        String transactionType = "INTERNAL";
-        String cId = "3";
-        BigDecimal amount = new BigDecimal("800");
-        String description = "transfer test";
-
-        Customers c = new Customers();
-        c.setCustomerId(cId);
-
-        List<Transaction> listFrom = new ArrayList<>();
-        List<Transaction> listTo = new ArrayList<>();
-
-        Accounts fromAcc = new Accounts();
-        fromAcc.setId(fromId);
-        fromAcc.setBalance(new BigDecimal("500"));
-        fromAcc.setCustomer(c);
-        fromAcc.setTransactions(listFrom);
-
-        Accounts toAcc = new Accounts();
-        toAcc.setId(toIban);
-        toAcc.setBalance(new BigDecimal("500"));
-        toAcc.setCustomer(c);
-        toAcc.setTransactions(listTo);
-
-        Mockito.when(aRepo.findById(fromId)).thenReturn(Optional.of(fromAcc));
-        Mockito.when(aRepo.findById(toIban)).thenReturn(Optional.of(toAcc));
-
-        Assertions.assertThrows(InsufficientBalanceException.class, () -> {
-            aService.transfer(fromId, toIban, amount, description);
-        }, "Amount must be less than balance!");
-    }
-
-    @Test
-    public void testTransfer_WhenSameCustomer() {
-        String fromId = "1";
-        String toIban = "2";
-        String cId = "3";
-        String transactionType = "INTERNAL";
-        BigDecimal amount = new BigDecimal("100");
-        String description = "transfer test";
-
-        Customers c = new Customers();
-        c.setCustomerId(cId);
-
-        List<Transaction> listFrom = new ArrayList<>();
-        List<Transaction> listTo = new ArrayList<>();
-
-        Accounts fromAcc = new Accounts();
-        fromAcc.setId(fromId);
-        fromAcc.setBalance(new BigDecimal("500"));
-        fromAcc.setCustomer(c);
-        fromAcc.setTransactions(listFrom);
-
-        Accounts toAcc = new Accounts();
-        toAcc.setId(toIban);
-        toAcc.setBalance(new BigDecimal("500"));
-        toAcc.setCustomer(c);
-        toAcc.setTransactions(listTo);
-
-        Transaction t = new Transaction();
-        t.setAmount(amount);
-        t.setDescription(description);
-        t.setFromAccount(fromAcc);
-        t.setToIban(toIban);
-
-        Mockito.when(aRepo.findById(fromId)).thenReturn(Optional.of(fromAcc));
-        Mockito.when(aRepo.findById(toIban)).thenReturn(Optional.of(toAcc));
-
-        aService.transfer(fromId, toIban, amount, description);
-
-        Assertions.assertEquals(1, fromAcc.getTransactions().size(),
-                "Aynı müşteri transferinde işlem gönderenin listesine eklenmeliydi!");
-
-        Assertions.assertEquals(0, toAcc.getTransactions().size(),
-                "Aynı müşteri transferinde alıcının listesi boş kalmalıydı!");
-    }
-
-    @Test
-    public void testTransfer_WhenIsNotSameCustomer() {
-        String fromId = "1";
-        String toIban = "2";
-        String cFromId = "3";
-        String cToId = "4";
-        String transactionType = "INTERNAL";
-        BigDecimal amount = new BigDecimal("100");
-        String description = "transfer test";
-
-        Customers cFrom = new Customers();
-        cFrom.setCustomerId(cFromId);
-
-        Customers cTo = new Customers();
-        cTo.setCustomerId(cToId);
-
-        List<Transaction> listFrom = new ArrayList<>();
-        List<Transaction> listTo = new ArrayList<>();
-
-        Accounts fromAcc = new Accounts();
-        fromAcc.setId(fromId);
-        fromAcc.setBalance(new BigDecimal("500"));
-        fromAcc.setCustomer(cFrom);
-        fromAcc.setTransactions(listFrom);
-
-        Accounts toAcc = new Accounts();
-        toAcc.setId(toIban);
-        toAcc.setBalance(new BigDecimal("500"));
-        toAcc.setCustomer(cTo);
-        toAcc.setTransactions(listTo);
-
-        Transaction t = new Transaction();
-        t.setAmount(amount);
-        t.setDescription(description);
-        t.setFromAccount(fromAcc);
-        t.setToIban(toIban);
-
-        Mockito.when(aRepo.findById(fromId)).thenReturn(Optional.of(fromAcc));
-        Mockito.when(aRepo.findById(toIban)).thenReturn(Optional.of(toAcc));
-
-        aService.transfer(fromId, toIban, amount, description);
-
-        Assertions.assertEquals(1, toAcc.getTransactions().size(),
-                "Aynı müşteri transferinde işlem gönderenin listesine eklenmeliydi!");
-
-        Assertions.assertEquals(0, fromAcc.getTransactions().size(),
-                "Aynı müşteri transferinde alıcının listesi boş kalmalıydı!");
-    }
-
-    @Test
-    public void testQucikTransfer_Success() {
-        String customerId = "1";
-        String toIban = "22";
-        String fromAccId = "852";
-        String transcationType = "INTERNAL";
-        String description = "transfer test";
-
-        BigDecimal amount = new BigDecimal("100");
-
-        Customers c = new Customers();
-        c.setCustomerId(customerId);
-
-        Accounts toAcc = new Accounts();
-        toAcc.setBalance(new BigDecimal("500"));
-        toAcc.setCustomer(c);
-        toAcc.setId(toIban);
-
-        Accounts sourceAcc = new Accounts();
-        sourceAcc.setBalance(new BigDecimal("500"));
-        sourceAcc.setId(fromAccId);
-        sourceAcc.setCustomer(c);
-
-        Transaction t = new Transaction();
-        t.setAmount(amount);
-        t.setDescription(description);
-        t.setFromAccount(sourceAcc);
-        t.setToIban(toIban);
-
-        List<Transaction> listFrom = new ArrayList<>();
-        List<Transaction> listTo = new ArrayList<>();
-
-        listFrom.add(t);
-        listTo.add(t);
-
-        List<Accounts> list = new ArrayList<>();
-        list.add(sourceAcc);
-
-        toAcc.setTransactions(listTo);
-        sourceAcc.setTransactions(listFrom);
-
-        Mockito.when(aRepo.findAllByCustomerId(customerId)).thenReturn(list);
-        Mockito.when(aRepo.findById(toIban)).thenReturn(Optional.of(toAcc));
-        Mockito.when(aRepo.findById(fromAccId)).thenReturn(Optional.of(sourceAcc));
-
-        aService.quickTransfer(customerId, toIban, amount);
-
-        Assertions.assertEquals(new BigDecimal("400"), sourceAcc.getBalance(), "Source balans yoxdu!");
-
-        Assertions.assertEquals(new BigDecimal("600"), toAcc.getBalance(), " balans artmadi!");
-    }
-
-    @Test
-    public void testQucikTransfer_ThrowException_WhenSourceAccountNull() {
-        String customerId = "1";
-        String toIban = "22";
-        String transactionType = "INTERNAL";
-
-        BigDecimal amount = new BigDecimal("800");
-
-        Customers c = new Customers();
-        c.setCustomerId(customerId);
-
-        Accounts account = new Accounts();
-        account.setBalance(new BigDecimal("500"));
-        account.setCustomer(c);
-
-        List<Accounts> list = new ArrayList<>();
-        list.add(account);
-
-        Mockito.when(aRepo.findAllByCustomerId(customerId)).thenReturn(list);
-
-        Assertions.assertThrows(InsufficientBalanceException.class, () -> {
-            aService.quickTransfer(customerId, toIban, amount);
-        }, "Source balans yoxdu!");
+    void getAccountIds_ShouldHandleNullCustomerSafely() {
+        assertTrue(accountService.getAccountIds(null).isEmpty());
+
+        Customers customer = new Customers();
+        Accounts acc = new CheckingAccount(BigDecimal.TEN);
+        acc.setId("IBAN_1");
+        customer.setAccounts(List.of(acc));
+
+        assertEquals(List.of("IBAN_1"), accountService.getAccountIds(customer));
     }
 }

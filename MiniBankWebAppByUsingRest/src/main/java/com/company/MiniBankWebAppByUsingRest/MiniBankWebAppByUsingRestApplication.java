@@ -9,5 +9,4 @@ public class MiniBankWebAppByUsingRestApplication {
     public static void main(String[] args) {
         SpringApplication.run(MiniBankWebAppByUsingRestApplication.class, args);
     }
-
 }

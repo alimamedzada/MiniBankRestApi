@@ -7,12 +7,11 @@ import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.repository.CustomerRepository;
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
 import com.company.MiniBankByUsingSpring.util.IdentifierUtil;
-import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 
 @Service
 @Transactional
@@ -21,6 +20,7 @@ public class CustomerServiceImpl implements CustomerServiceInter {
     private final CustomerRepository cRepository;
 
     private final AccountServiceInter aService;
+
 
     public CustomerServiceImpl(CustomerRepository cRepository, AccountServiceInter aService) {
         this.cRepository = cRepository;
@@ -48,8 +48,6 @@ public class CustomerServiceImpl implements CustomerServiceInter {
         Accounts acc = aService.createAccount(accountType, BigDecimal.ZERO);
 
         aService.addAccountToCustomer(customer, acc);
-
-        cRepository.save(customer);
         return true;
     }
 
@@ -61,35 +59,49 @@ public class CustomerServiceImpl implements CustomerServiceInter {
 
     @Override
     public boolean deleteCustomerById(String id) {
+        if (!cRepository.existsById(id)) {
+            return false;
+        }
         cRepository.deleteById(id);
         return true;
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Customers getCustomerById(String id) {
         return cRepository.findById(id).orElseThrow(() -> new InvalidAuthenticationException("Customer not found!"));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Customers findCustomerByUsername(String username) {
         return cRepository.findCustomerByUsername(username);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Customers> getAllCustomers() {
         return cRepository.findAll();
     }
 
     @Override
+    @Transactional(readOnly = true)
     public BigDecimal getTotalBalance(String customerId) {
-        Customers c = getCustomerById(customerId);
-        BigDecimal totalBalance = BigDecimal.ZERO;
-        if (c != null) {
-            List<Accounts> accounts = c.getAccounts();
-            for (Accounts acc : accounts) {
-                totalBalance = totalBalance.add(acc.getBalance());
-            }
+        if (!cRepository.existsById(customerId)) {
+            throw new InvalidAuthenticationException("Customer not found!");
         }
-        return totalBalance;
+        BigDecimal totalBalance = cRepository.findTotalBalanceByCustomerId(customerId);
+        return totalBalance != null ? totalBalance : BigDecimal.ZERO;
+    }
+
+    @Override
+    public boolean changePassword(String username, String encodedNewPassword) {
+        Customers c = cRepository.findCustomerByUsername(username);
+        if (c == null) {
+            throw new InvalidAuthenticationException("Customer not found!");
+        }
+        c.setPassword(encodedNewPassword);
+        cRepository.save(c);
+        return true;
     }
 }

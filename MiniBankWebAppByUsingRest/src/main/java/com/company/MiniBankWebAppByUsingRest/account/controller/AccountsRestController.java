@@ -4,20 +4,22 @@ import com.company.MiniBankByUsingSpring.accounts.entity.Accounts;
 import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountServiceInter;
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
+import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
 import com.company.MiniBankWebAppByUsingRest.account.dto.*;
 import com.company.MiniBankWebAppByUsingRest.account.mapper.AccountsMapper;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.security.Principal;
 import java.util.List;
 
-@CrossOrigin(origins = "*")
 @RestController
 public class AccountsRestController {
 
@@ -35,11 +37,10 @@ public class AccountsRestController {
 
     @GetMapping("/accounts")
     public ResponseEntity<ResponseDTO> getAccountsPage(Principal principal) {
-        CustomersDTO customer = cMapper.toDto(
-                cService.findCustomerByUsername(principal.getName()));
+        Customers customerEntity = getAuthenticatedCustomer(principal);
+        CustomersDTO customer = cMapper.toDto(customerEntity);
 
-        BigDecimal totalBalance = cService.getTotalBalance(
-                customer.getCustomerId());
+        BigDecimal totalBalance = cService.getTotalBalance(customerEntity.getCustomerId());
         List<AccountsDTO> list = customer.getAccounts();
         AccountsResponseDTO asDto = new AccountsResponseDTO();
 
@@ -51,25 +52,42 @@ public class AccountsRestController {
 
     @GetMapping("/accounts/{id}")
     public ResponseEntity<ResponseDTO> getAccountDetails(
-            @PathVariable @NotBlank(message = "ID boş olamaz!") String id) {
+            @PathVariable @NotBlank(message = "Account ID cannot be blank!") String id,
+            Principal principal) {
 
-        AccountsDTO account = aMapper.toDto(aService.findAccountById(id));
+        Accounts account = aService.findAccountById(id);
 
-        return ResponseEntity.ok(ResponseDTO.of(account));
+        if (principal == null
+                || account.getCustomer() == null
+                || !principal.getName().equals(account.getCustomer().getUsername())) {
+            throw new AccessDeniedException("You do not have permission to access this account.");
+        }
+
+        AccountsDTO accountDto = aMapper.toDto(account);
+
+        return ResponseEntity.ok(ResponseDTO.of(accountDto));
     }
 
     @PostMapping("/create-new-account")
     public ResponseEntity<ResponseDTO> openAccount(
             @Valid @RequestBody CreateAccountDTO cadto, Principal principal) {
+        Customers customer = getAuthenticatedCustomer(principal);
 
-        Customers customer = (cService.findCustomerByUsername(
-                principal.getName()));
-
-        Accounts acc = aService.createAccount(
-                cadto.getAccountType(), cadto.getBalance());
-
+        Accounts acc = aService.createAccount(cadto.getAccountType(), cadto.getBalance());
         aService.addAccountToCustomer(customer, acc);
-        return ResponseEntity.ok(ResponseDTO.of(
-                null, "New Account has been successfully created!"));
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ResponseDTO.of(null, "New Account has been successfully created!"));
+    }
+
+    private Customers getAuthenticatedCustomer(Principal principal) {
+        if (principal == null) {
+            throw new InvalidAuthenticationException("Authenticated user not found!");
+        }
+        Customers customer = cService.findCustomerByUsername(principal.getName());
+        if (customer == null) {
+            throw new InvalidAuthenticationException("Customer not found!");
+        }
+        return customer;
     }
 }

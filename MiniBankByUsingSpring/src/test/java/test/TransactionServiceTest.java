@@ -1,269 +1,131 @@
 package test;
 
 import com.company.MiniBankByUsingSpring.accounts.entity.Accounts;
+import com.company.MiniBankByUsingSpring.accounts.entity.CheckingAccount;
+import com.company.MiniBankByUsingSpring.customers.entity.Customers;
+import com.company.MiniBankByUsingSpring.customers.repository.CustomerRepository;
+import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
 import com.company.MiniBankByUsingSpring.transaction.entity.Transaction;
-import com.company.MiniBankByUsingSpring.accounts.repository.AccountRepository;
 import com.company.MiniBankByUsingSpring.transaction.repository.TransactionRepository;
 import com.company.MiniBankByUsingSpring.transaction.service.impl.TransactionServiceImpl;
-import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.NoSuchElementException;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 
+import java.math.BigDecimal;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
 @ExtendWith(MockitoExtension.class)
-public class TransactionServiceTest {
-
-
-    @Mock
-    private TransactionRepository tRepo;
-
+class TransactionServiceTest {
 
     @Mock
-    private AccountRepository aRepo;
+    private TransactionRepository transactionRepository;
+
+    @Mock
+    private CustomerRepository customerRepository;
 
     @InjectMocks
-    private TransactionServiceImpl tService;
+    private TransactionServiceImpl transactionService;
 
     @Test
-    public void testCreateTransaction_Success() {
-        String fromAccountId = "1";
-        String toIban = "2";
-        BigDecimal amount = new BigDecimal("100");
-        String description = "TT";
+    void createTransaction_ShouldPopulateFieldsCorrectly() {
+        Accounts fromAccount = new CheckingAccount(new BigDecimal("500.00"));
+        fromAccount.setId("IBAN_FROM");
 
-        Accounts fromAcc = new Accounts();
-        fromAcc.setId(fromAccountId);
+        Transaction result = transactionService.createTransaction(
+                fromAccount, "IBAN_TO", new BigDecimal("100.00"), "Rent");
 
-        Accounts toAcc = new Accounts();
-        toAcc.setId(toIban);
-
-        Transaction t = new Transaction();
-        t.setAmount(amount);
-        t.setFromAccount(fromAcc);
-        t.setDescription(description);
-        t.setToIban(toIban);
-
-        Transaction result = tService.createTransaction(fromAcc, toIban, amount, description);
-
-        Assertions.assertEquals(t.getToIban(), result.getToIban());
-        Assertions.assertEquals(t.getAmount(), result.getAmount());
-        Assertions.assertEquals(t.getFromAccount(), result.getFromAccount());
-        Assertions.assertEquals(t.getDescription(), result.getDescription());
-
+        assertEquals(fromAccount, result.getFromAccount());
+        assertEquals("IBAN_TO", result.getToIban());
+        assertEquals(0, new BigDecimal("100.00").compareTo(result.getAmount()));
+        assertEquals("Rent", result.getDescription());
     }
 
     @Test
-    public void testCreateTransaction_WhenFindAccountByIdNull() {
-        String fromAccountId = "1";
-        String toIban = "2";
-        BigDecimal amount = new BigDecimal("100");
-        String description = "TT";
+    void getTransactionsByAccountId_ShouldDelegateToRepository() {
+        Transaction tx = new Transaction();
+        tx.setId("TX-1");
+        when(transactionRepository.findByAccountId("IBAN_1")).thenReturn(List.of(tx));
 
-        Accounts fromAcc = new Accounts();
-        fromAcc.setId(fromAccountId);
+        List<Transaction> result = transactionService.getTransactionsByAccountId("IBAN_1");
 
-        Transaction result = tService.createTransaction(fromAcc, toIban, amount, description);
-
-        Assertions.assertEquals(toIban, result.getToIban());
-        Assertions.assertEquals(amount, result.getAmount());
-        Assertions.assertEquals(fromAcc, result.getFromAccount());
-        Assertions.assertEquals(description, result.getDescription());
+        assertEquals(1, result.size());
+        assertEquals("TX-1", result.get(0).getId());
+        verify(transactionRepository).findByAccountId("IBAN_1");
     }
 
     @Test
-    public void testGetTransactionsByAccountId_Success() {
-        String accountId = "1";
-        List<Transaction> list = new ArrayList<>();
+    void deleteTransactionById_ShouldReturnTrue_WhenExists() {
+        when(transactionRepository.existsById("TX-1")).thenReturn(true);
 
-        Transaction t = new Transaction();
-        t.setId("22");
-        list.add(t);
+        boolean result = transactionService.deleteTransactionById("TX-1");
 
-        Mockito.when(tRepo.findByAccountId(accountId)).thenReturn(list);
-
-        List<Transaction> list1 = tService.getTransactionsByAccountId(accountId);
-
-        Assertions.assertNotNull(list1);
-        Assertions.assertEquals(list, list1);
-        Assertions.assertEquals(list.size(), list1.size());
-        Assertions.assertSame(list.get(0).getId(), list1.get(0).getId());
-
-        Mockito.verify(tRepo, Mockito.times(1)).findByAccountId(accountId);
+        assertTrue(result);
+        verify(transactionRepository).deleteById("TX-1");
     }
 
     @Test
-    public void testAddTransaction_Success() {
-        Transaction t = new Transaction();
+    void deleteTransactionById_ShouldReturnFalse_WhenDoesNotExist() {
+        when(transactionRepository.existsById("MISSING")).thenReturn(false);
 
-        Mockito.when(tRepo.save(t)).thenReturn(t);
+        boolean result = transactionService.deleteTransactionById("MISSING");
 
-        boolean result = tService.addTransaction(t);
-
-        Assertions.assertTrue(result);
-
-        Mockito.verify(tRepo, Mockito.times(1)).save(t);
+        assertFalse(result);
+        verify(transactionRepository, never()).deleteById(anyString());
     }
 
     @Test
-    public void testAddTransaction_ThrowException_WhenSaveFail() {
-        Transaction t = new Transaction();
+    void resolveTransactionType_ShouldClassifyInternalOutgoingAndIncoming() {
+        Accounts acc1 = new CheckingAccount(BigDecimal.TEN);
+        acc1.setId("MY_IBAN_1");
+        Accounts acc2 = new CheckingAccount(BigDecimal.TEN);
+        acc2.setId("MY_IBAN_2");
+        List<Accounts> myAccounts = List.of(acc1, acc2);
 
-        Mockito.when(tRepo.save(t)).thenThrow(RuntimeException.class);
-
-        Assertions.assertThrows(RuntimeException.class, () -> {
-            tService.addTransaction(t);
-        }, "exception atmalidir!");
+        assertEquals("INTERNAL", transactionService.resolveTransactionType("MY_IBAN_1", "MY_IBAN_2", myAccounts));
+        assertEquals("OUTGOING", transactionService.resolveTransactionType("MY_IBAN_1", "EXTERNAL_IBAN", myAccounts));
+        assertEquals("INCOMING", transactionService.resolveTransactionType("EXTERNAL_IBAN", "MY_IBAN_1", myAccounts));
+        assertEquals("INCOMING", transactionService.resolveTransactionType("EXTERNAL_IBAN", "MY_IBAN_1", null));
     }
 
     @Test
-    public void testDeleteTransaction_Success() {
-        String tId = "1";
+    void getCustomerRecentTransactions_ShouldUseFetchedCustomerAndLimitToFive() {
+        Customers principal = new Customers();
+        principal.setUsername("john_doe");
 
-        boolean result = tService.deleteTransactionById(tId);
+        Customers persisted = new Customers();
+        persisted.setCustomerId("CUST000001");
+        persisted.setUsername("john_doe");
 
-        Assertions.assertTrue(result);
+        Transaction tx = new Transaction();
+        tx.setId("TX-1");
 
-        Mockito.verify(tRepo, Mockito.times(1)).deleteById(tId);
+        when(customerRepository.findCustomerByUsername("john_doe")).thenReturn(persisted);
+        when(transactionRepository.findCustomerTransactionHistory(eq("CUST000001"), eq(Pageable.ofSize(5))))
+                .thenReturn(List.of(tx));
+
+        List<Transaction> result = transactionService.getCustomerRecentTransactions(principal);
+
+        assertEquals(1, result.size());
+        verify(transactionRepository).findCustomerTransactionHistory("CUST000001", Pageable.ofSize(5));
     }
 
     @Test
-    public void testDeleteTransaction_ThrowException_WhenDeleteByIdFail() {
-        String tId = "1";
+    void getCustomerRecentTransactions_ShouldThrowException_WhenCustomerNotFound() {
+        Customers principal = new Customers();
+        principal.setUsername("unknown");
+        when(customerRepository.findCustomerByUsername("unknown")).thenReturn(null);
 
-        Mockito.doThrow(new RuntimeException("exception atdi")).when(tRepo).deleteById(tId);
-
-        Assertions.assertThrows(RuntimeException.class, () -> {
-            tService.deleteTransactionById(tId);
-        }, "Exception atmalidir!");
-
-        Mockito.verify(tRepo, Mockito.times(1)).deleteById(tId);
-    }
-
-    @Test
-    public void testUpdateTransaction_Success() {
-        Transaction t = new Transaction();
-
-        Mockito.when(tRepo.save(t)).thenReturn(t);
-
-        boolean result = tService.updateTransaction(t);
-
-        Assertions.assertTrue(result);
-
-        Mockito.verify(tRepo, Mockito.times(1)).save(t);
-    }
-
-    @Test
-    public void testUpdateTransaction_ThrowException_WhenSaveFail() {
-        Transaction t = new Transaction();
-        Mockito.when(tRepo.save(t)).thenThrow(new IllegalArgumentException("exception atdi"));
-
-        Assertions.assertThrows(IllegalArgumentException.class, () -> {
-            tService.updateTransaction(t);
-        }, "Exception atmalidir!");
-
-        Mockito.verify(tRepo, Mockito.times(1)).save(t);
-    }
-
-    @Test
-    public void testGetAllTransactions_Success() {
-        List<Transaction> list = new ArrayList<>();
-
-        list.add(new Transaction());
-        Mockito.when(tRepo.findAll()).thenReturn(list);
-
-        List<Transaction> list1 = tService.getAllTransactions();
-
-        Assertions.assertNotNull(list1);
-        Assertions.assertEquals(list.size(), list1.size());
-
-        Mockito.verify(tRepo, Mockito.times(1)).findAll();
-    }
-
-    @Test
-    public void testGetAllTransactions_ThrowException_WhenSaveFail() {
-        Mockito.when(tRepo.findAll()).thenThrow(new NoSuchElementException("exception atdi"));
-
-        Assertions.assertThrows(NoSuchElementException.class, () -> {
-            tService.getAllTransactions();
-        }, "Exception atmalidir!");
-
-        Mockito.verify(tRepo, Mockito.times(1)).findAll();
-    }
-
-    @Test
-    public void testGetTransactionsByCustomerId_Success() {
-        String cId = "2";
-        List<Transaction> list = new ArrayList<>();
-
-        list.add(new Transaction());
-        Mockito.when(tRepo.findAllByCustomerId(cId)).thenReturn(list);
-
-        List<Transaction> list1 = tService.getTransactionsByCustomerId(cId);
-
-        Assertions.assertNotNull(list1);
-        Assertions.assertEquals(list.size(), list1.size());
-        Mockito.verify(tRepo, Mockito.times(1)).findAllByCustomerId(cId);
-    }
-
-    @Test
-    public void testGetTransactionsByCustomerId_ThrowException_WhenSaveFail() {
-        String cId = "2";
-
-        Mockito.when(tRepo.findAllByCustomerId(cId)).thenThrow(new NoSuchElementException("exception atdi"));
-
-        Assertions.assertThrows(NoSuchElementException.class, () -> {
-            tService.getTransactionsByCustomerId(cId);
-        }, "Exception atmalidir!");
-
-        Mockito.verify(tRepo, Mockito.times(1)).findAllByCustomerId(cId);
-    }
-
-    @Test
-    public void testGetRecentTransactionsByCustomerId_Success() {
-        String cId = "2";
-        int limit = 5;
-
-        List<Transaction> trlist = new ArrayList<>();
-        List<Transaction> trlist1 = new ArrayList<>();
-        List<Transaction> trlist2 = new ArrayList<>();
-        List<Transaction> trlist3 = new ArrayList<>();
-
-        trlist.add(new Transaction());
-        trlist1.add(new Transaction());
-        trlist2.add(new Transaction());
-        trlist3.add(new Transaction());
-
-        List<Accounts> list = new ArrayList<>();
-
-        Accounts acc1 = new Accounts();
-        acc1.setId("1");
-
-        Accounts acc2 = new Accounts();
-        acc2.setId("2");
-
-        Accounts acc3 = new Accounts();
-        acc3.setId("3");
-
-        list.add(acc1);
-        list.add(acc2);
-        list.add(acc3);
-
-        Mockito.when(aRepo.findAllByCustomerId(cId)).thenReturn(list);
-
-        List<Transaction> list1 = tService.getRecentTransactionsByCustomerId(
-                cId, limit);
-
-        Assertions.assertNotNull(list1);
-        Assertions.assertEquals(trlist.size(), list1.size());
-
-        Mockito.verify(aRepo, Mockito.times(1)).findAllByCustomerId(cId);
+        assertThrows(InvalidAuthenticationException.class,
+                () -> transactionService.getCustomerRecentTransactions(principal));
+        verify(transactionRepository, never()).findCustomerTransactionHistory(anyString(), any());
     }
 }

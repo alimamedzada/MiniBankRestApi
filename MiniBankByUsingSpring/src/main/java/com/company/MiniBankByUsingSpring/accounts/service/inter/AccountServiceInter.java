@@ -4,6 +4,7 @@ import com.company.MiniBankByUsingSpring.accounts.entity.Accounts;
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 
 public interface AccountServiceInter {
@@ -17,6 +18,8 @@ public interface AccountServiceInter {
     boolean transfer(String from, String to, BigDecimal amount, String description);
 
     List<Accounts> findAllByCustomerId(String customerId);
+
+    List<Accounts> findAccountsWithCustomerByIds(Collection<String> ids);
 
     boolean quickTransfer(String customerId, String toIban, BigDecimal amount);
 

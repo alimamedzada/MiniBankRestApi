@@ -19,7 +19,7 @@ public class Customers extends Person implements Serializable {
     private String customerId;
 
     @Basic(optional = false)
-    @Column(name = "username")
+    @Column(name = "username", unique = true, nullable = false)
     private String username;
     @Basic(optional = false)
     @Column(name = "password")
@@ -27,7 +27,12 @@ public class Customers extends Person implements Serializable {
     @OneToMany(mappedBy = "customer", cascade = CascadeType.ALL)
     private List<Accounts> accounts = new ArrayList<>();
 
+    public Customers(String name, String surname, int age, String azeID) {
+        super(name, surname, age, azeID);
+    }
+
     public Customers() {
+
     }
 
     public String getCustomerId() {

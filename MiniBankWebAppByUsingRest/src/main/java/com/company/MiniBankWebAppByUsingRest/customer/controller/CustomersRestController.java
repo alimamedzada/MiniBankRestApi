@@ -1,68 +1,103 @@
 package com.company.MiniBankWebAppByUsingRest.customer.controller;
 
-import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountServiceInter;
+import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
+import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
+import com.company.MiniBankWebAppByUsingRest.customer.dto.ChangePasswordDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomerResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.ResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.TransactionDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.mapper.TransactionMapper;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
 import java.security.Principal;
 import java.util.List;
 
-@CrossOrigin(origins = "*")
 @RestController
 public class CustomersRestController {
 
     private final CustomerServiceInter cService;
-    private final AccountServiceInter aService;
     private final CustomersMapper cMapper;
     private final TransactionServiceInter tService;
     private final TransactionMapper tMapper;
+    private final PasswordEncoder passwordEncoder;
 
-    public CustomersRestController(CustomerServiceInter cService, AccountServiceInter aService, TransactionMapper tMapper, CustomersMapper cMapper, TransactionServiceInter tService){
-        this.aService = aService;
-        this.tMapper=tMapper;
-        this.cMapper= cMapper;
-        this.cService=cService;
-        this.tService=tService;
+    public CustomersRestController(CustomerServiceInter cService,
+                                   TransactionMapper tMapper,
+                                   CustomersMapper cMapper,
+                                   TransactionServiceInter tService,
+                                   PasswordEncoder passwordEncoder) {
+        this.tMapper = tMapper;
+        this.cMapper = cMapper;
+        this.cService = cService;
+        this.tService = tService;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @GetMapping("/customer")
     public ResponseEntity<ResponseDTO> showCustomerPage(Principal principal) {
+        Customers customerEntity = getAuthenticatedCustomer(principal);
 
-        CustomersDTO customer = cMapper.toDto(cService.findCustomerByUsername(principal.getName()));
-        BigDecimal totalBalance = cService.getTotalBalance(customer.getCustomerId());
+        CustomersDTO customer = cMapper.toDto(customerEntity);
+        BigDecimal totalBalance = cService.getTotalBalance(customerEntity.getCustomerId());
 
-        List<TransactionDTO> transactions = tMapper.toDtoList(tService.getRecentTransactionsByCustomerId(customer.getCustomerId(), 2));
-
-        List<String> myAccountIds = aService.getAccountIds(cMapper.toEntity(customer));
+        List<TransactionDTO> transactions = tMapper.toDtoList(
+                tService.getRecentTransactionsByCustomerId(customerEntity.getCustomerId(), 2));
 
         for (TransactionDTO tDto : transactions) {
-            boolean isFromMe = myAccountIds.contains(tDto.getFromAccountId());
-            boolean isToMe = myAccountIds.contains(tDto.getToIban());
-
-            if (isFromMe && isToMe) {
-                tDto.setTransactionType("INTERNAL");
-            } else if (isFromMe) {
-                tDto.setTransactionType("OUTGOING");
-            } else {
-                tDto.setTransactionType("INCOMING");
-            }
+            tDto.setTransactionType(
+                    tService.resolveTransactionType(
+                            tDto.getFromAccountId(),
+                            tDto.getToIban(),
+                            customerEntity.getAccounts()
+                    )
+            );
         }
+
         CustomerResponseDTO crDto = new CustomerResponseDTO();
         crDto.setCustomer(customer);
         crDto.setTotalBalance(totalBalance);
         crDto.setTransactions(transactions);
 
         return ResponseEntity.ok(ResponseDTO.of(crDto));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<ResponseDTO> changePassword(
+            @Valid @RequestBody ChangePasswordDTO dto, Principal principal) {
+        Customers customer = getAuthenticatedCustomer(principal);
+
+        if (!passwordEncoder.matches(dto.getOldPassword(), customer.getPassword())) {
+            throw new InvalidAuthenticationException("Current password is incorrect.");
+        }
+
+        if (passwordEncoder.matches(dto.getNewPassword(), customer.getPassword())) {
+            throw new IllegalArgumentException("New password must be different from the current password.");
+        }
+
+        cService.changePassword(customer.getUsername(), passwordEncoder.encode(dto.getNewPassword()));
+
+        return ResponseEntity.ok(ResponseDTO.of(null, "Password changed successfully!"));
+    }
+
+    private Customers getAuthenticatedCustomer(Principal principal) {
+        if (principal == null) {
+            throw new InvalidAuthenticationException("Authenticated user not found!");
+        }
+        Customers customer = cService.findCustomerByUsername(principal.getName());
+        if (customer == null) {
+            throw new InvalidAuthenticationException("Customer not found!");
+        }
+        return customer;
     }
 }

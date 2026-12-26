@@ -5,7 +5,6 @@ import jakarta.persistence.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-
 @Entity
 @Table(name = "transactions")
 public class Transaction {
@@ -90,7 +89,9 @@ public class Transaction {
 
     @PrePersist
     protected void onCreate() {
-        this.transactionDate = LocalDateTime.now();
+        if (this.transactionDate == null) {
+            this.transactionDate = LocalDateTime.now();
+        }
         if (this.status == null) {
             this.status = "SUCCESS";
         }

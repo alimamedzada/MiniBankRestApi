@@ -1,6 +1,7 @@
 package com.company.MiniBankWebAppByUsingRest.customer.dto;
 
 import com.company.MiniBankWebAppByUsingRest.account.dto.AccountsDTO;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -13,6 +14,7 @@ public class CustomersDTO {
     private String surname;
     private String username;
     private String customerId;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private String accountType;
     private List<AccountsDTO> accounts = new ArrayList<>();
 
@@ -27,20 +29,6 @@ public class CustomersDTO {
         this.customerId = customerId;
     }
 
-//    public CustomersDTO(Customers customer) {
-//        this.username = customer.getUsername();
-//
-//        this.name = customer.getName();
-//        this.surname = customer.getSurname();
-//        this.azeid = customer.getAzeid();
-//        this.age = customer.getAge();
-//
-//        List<Accounts> accs = customer.getAccounts();
-//        for (Accounts acc : accs) {
-//            accounts.add(new AccountsDTO(acc));
-//        }
-//
-//    }
     public String getName() {
         return name;
     }
@@ -96,8 +84,4 @@ public class CustomersDTO {
     public void setAccountType(String accountType) {
         this.accountType = accountType;
     }
-
-//    public Customers toEntity() {
-//        return Customers.createNewCustomer(name, surname, age, azeid, username, password, accountType);
-//    }
 }

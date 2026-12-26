@@ -4,34 +4,42 @@ import com.company.MiniBankByUsingSpring.accounts.entity.Accounts;
 import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountServiceInter;
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
+import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
 import com.company.MiniBankWebAppByUsingRest.account.dto.AccountsDTO;
-import com.company.MiniBankWebAppByUsingRest.account.mapper.AccountsMapper;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.*;
 import com.company.MiniBankWebAppByUsingRest.transaction.mapper.TransactionMapper;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
-@CrossOrigin(origins = "*")
 @RestController
 public class MoneyTransferRestController {
 
     private final AccountServiceInter aService;
-    private final AccountsMapper aMapper;
     private final CustomerServiceInter cService;
     private final CustomersMapper cMapper;
     private final TransactionServiceInter tService;
     private final TransactionMapper tMapper;
 
-    public MoneyTransferRestController(AccountsMapper aMapper, AccountServiceInter aService, CustomerServiceInter cService, TransactionMapper tMapper, CustomersMapper cMapper, TransactionServiceInter tService) {
+    public MoneyTransferRestController(AccountServiceInter aService,
+                                       CustomerServiceInter cService,
+                                       TransactionMapper tMapper,
+                                       CustomersMapper cMapper,
+                                       TransactionServiceInter tService) {
         this.tMapper = tMapper;
         this.cMapper = cMapper;
-        this.aMapper = aMapper;
         this.cService = cService;
         this.aService = aService;
         this.tService = tService;
@@ -39,22 +47,30 @@ public class MoneyTransferRestController {
 
     @GetMapping("/money-transfer")
     public ResponseEntity<ResponseDTO> showMoneyTransferPage(Principal principal) {
-
-        CustomersDTO customer = cMapper.toDto(cService.findCustomerByUsername(principal.getName()));
+        Customers customerEntity = getAuthenticatedCustomer(principal);
+        CustomersDTO customer = cMapper.toDto(customerEntity);
         List<AccountsDTO> accList = customer.getAccounts();
-        List<TransactionDTO> listT = tMapper.toDtoList(tService.getTransactionsByCustomerId(customer.getCustomerId()));
+        List<TransactionDTO> listT = tMapper.toDtoList(
+                tService.getTransactionsByCustomerId(customerEntity.getCustomerId()));
+
+        Set<String> recipientIbans = listT.stream()
+                .map(TransactionDTO::getToIban)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<String, Accounts> recipientAccountsById = aService.findAccountsWithCustomerByIds(recipientIbans)
+                .stream()
+                .collect(Collectors.toMap(Accounts::getId, Function.identity(), (first, second) -> first));
+
         for (TransactionDTO t : listT) {
-            AccountsDTO toAccount = aMapper.toDto(aService.findAccountById(t.getToIban()));
-            CustomersDTO accCustomer = cMapper.toDto(cService.getCustomerById(toAccount.getCustomerId()));
-
-            String name = accCustomer.getName();
-            String surname = accCustomer.getSurname();
-
-            t.setRecipientName(name);
-            t.setRecipientSurname(surname);
+            Accounts toAccount = recipientAccountsById.get(t.getToIban());
+            if (toAccount != null && toAccount.getCustomer() != null) {
+                t.setRecipientName(toAccount.getCustomer().getName());
+                t.setRecipientSurname(toAccount.getCustomer().getSurname());
+            }
         }
-        MoneyTransferResponseDTO mtrDto = new MoneyTransferResponseDTO();
 
+        MoneyTransferResponseDTO mtrDto = new MoneyTransferResponseDTO();
         mtrDto.setAccountsList(accList);
         mtrDto.setCustomer(customer);
         mtrDto.setTransactionList(listT);
@@ -63,30 +79,47 @@ public class MoneyTransferRestController {
     }
 
     @PostMapping("/transfer-process")
-    public ResponseEntity<ResponseDTO> transferMoney(@RequestBody TransactionDTO tDto, Principal principal) {
-        Customers customerByUsername = cService.findCustomerByUsername(principal.getName());
-        Accounts fromAcc = aService.findAccountById(tDto.getFromAccountId());
-        for (Accounts acc : customerByUsername.getAccounts()) {
-            if (acc.getId().equals(fromAcc.getId())) {
-                aService.transfer(
-                        tDto.getFromAccountId(),
-                        tDto.getToIban(),
-                        tDto.getAmount(),
-                        tDto.getDescription()
-                );
-            }
+    public ResponseEntity<ResponseDTO> transferMoney(
+            @Valid @RequestBody TransactionDTO tDto, Principal principal) {
+        if (principal == null) {
+            throw new InvalidAuthenticationException("Authenticated user not found!");
         }
+
+        Accounts fromAcc = aService.findAccountById(tDto.getFromAccountId());
+        if (fromAcc.getCustomer() == null
+                || !principal.getName().equals(fromAcc.getCustomer().getUsername())) {
+            throw new AccessDeniedException("You do not have permission to transfer from this account.");
+        }
+
+        aService.transfer(
+                tDto.getFromAccountId(),
+                tDto.getToIban(),
+                tDto.getAmount(),
+                tDto.getDescription()
+        );
         return ResponseEntity.ok(ResponseDTO.of(tDto, "The transfer process has been successfully completed."));
     }
 
     @PostMapping("/quick-transfer-process")
-    public ResponseEntity<ResponseDTO> quickTransferMoney(@RequestBody QuickTransferDTO dto, Principal principal) {
-        Customers c = cService.findCustomerByUsername(principal.getName());
+    public ResponseEntity<ResponseDTO> quickTransferMoney(
+            @Valid @RequestBody QuickTransferDTO dto, Principal principal) {
+        Customers customer = getAuthenticatedCustomer(principal);
 
-        dto.setCustomerId(c.getCustomerId());
+        dto.setCustomerId(customer.getCustomerId());
 
         aService.quickTransfer(dto.getCustomerId(), dto.getToIban(), dto.getAmount());
 
         return ResponseEntity.ok(ResponseDTO.of(dto, "The transfer process has been successfully completed."));
+    }
+
+    private Customers getAuthenticatedCustomer(Principal principal) {
+        if (principal == null) {
+            throw new InvalidAuthenticationException("Authenticated user not found!");
+        }
+        Customers customer = cService.findCustomerByUsername(principal.getName());
+        if (customer == null) {
+            throw new InvalidAuthenticationException("Customer not found!");
+        }
+        return customer;
     }
 }

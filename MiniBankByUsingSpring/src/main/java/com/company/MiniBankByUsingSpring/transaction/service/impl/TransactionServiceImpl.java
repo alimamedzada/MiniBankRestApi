@@ -3,16 +3,18 @@ package com.company.MiniBankByUsingSpring.transaction.service.impl;
 import com.company.MiniBankByUsingSpring.accounts.entity.Accounts;
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.repository.CustomerRepository;
+import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
 import com.company.MiniBankByUsingSpring.transaction.entity.Transaction;
 import com.company.MiniBankByUsingSpring.transaction.repository.TransactionRepository;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
-import jakarta.transaction.Transactional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @Transactional
@@ -39,6 +41,7 @@ public class TransactionServiceImpl implements TransactionServiceInter {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Transaction> getTransactionsByAccountId(String accountId) {
         return tRepository.findByAccountId(accountId);
     }
@@ -51,6 +54,9 @@ public class TransactionServiceImpl implements TransactionServiceInter {
 
     @Override
     public boolean deleteTransactionById(String tId) {
+        if (!tRepository.existsById(tId)) {
+            return false;
+        }
         tRepository.deleteById(tId);
         return true;
     }
@@ -62,28 +68,36 @@ public class TransactionServiceImpl implements TransactionServiceInter {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Transaction> getAllTransactions() {
         return tRepository.findAll();
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Transaction> getTransactionsByCustomerId(String customerId) {
         return tRepository.findAllByCustomerId(customerId);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Transaction> getRecentTransactionsByCustomerId(
             String customerId, int limit) {
         return tRepository.findCustomerTransactionHistory(customerId, Pageable.ofSize(limit));
     }
 
+    @Override
     public String resolveTransactionType(String from, String to, List<Accounts> accounts) {
-        List<String> accountIds = new ArrayList<>();
-        for (Accounts ids : accounts) {
-            accountIds.add(ids.getId());
+        Set<String> accountIds = new HashSet<>();
+        if (accounts != null) {
+            for (Accounts acc : accounts) {
+                if (acc != null && acc.getId() != null) {
+                    accountIds.add(acc.getId());
+                }
+            }
         }
-        boolean isFromMe = accountIds.contains(from);
-        boolean isToMe = accountIds.contains(to);
+        boolean isFromMe = from != null && accountIds.contains(from);
+        boolean isToMe = to != null && accountIds.contains(to);
 
         if (isFromMe && isToMe) {
             return "INTERNAL";
@@ -94,9 +108,16 @@ public class TransactionServiceImpl implements TransactionServiceInter {
         }
     }
 
+    @Override
+    @Transactional(readOnly = true)
     public List<Transaction> getCustomerRecentTransactions(Customers customerPrincipal) {
+        if (customerPrincipal == null) {
+            throw new InvalidAuthenticationException("Customer not found!");
+        }
         Customers customer = cRepository.findCustomerByUsername(customerPrincipal.getUsername());
-
-        return (getRecentTransactionsByCustomerId(customerPrincipal.getCustomerId(), 5));
+        if (customer == null) {
+            throw new InvalidAuthenticationException("Customer not found!");
+        }
+        return getRecentTransactionsByCustomerId(customer.getCustomerId(), 5);
     }
 }

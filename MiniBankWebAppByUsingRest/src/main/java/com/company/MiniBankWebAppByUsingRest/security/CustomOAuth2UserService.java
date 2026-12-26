@@ -2,43 +2,59 @@ package com.company.MiniBankWebAppByUsingRest.security;
 
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
+
+import java.util.UUID;
 
 @Service
 public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
     private final CustomerServiceInter cService;
+    private final PasswordEncoder passwordEncoder;
 
-    public CustomOAuth2UserService(CustomerServiceInter cService) {
+    public CustomOAuth2UserService(CustomerServiceInter cService, PasswordEncoder passwordEncoder) {
         this.cService = cService;
+        this.passwordEncoder = passwordEncoder;
     }
-
-
 
     @Override
     public OAuth2User loadUser(OAuth2UserRequest uReq) {
         OAuth2User oa2User = super.loadUser(uReq);
+
         String email = oa2User.getAttribute("email");
-        Customers c = cService.findCustomerByUsername(email);
-        if (c == null) {
-            Customers cNew = new Customers();
-            cNew.setUsername(email);
-            cNew.setPassword("OAUTH2_USER");
-            cNew.setName(oa2User.getAttribute("name"));
-            cNew.setSurname("filankesov");
+        if (email == null || email.isBlank()) {
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error("missing_email", "Email attribute is missing from OAuth2 provider.", null));
+        }
+
+        Customers existingCustomer = cService.findCustomerByUsername(email);
+        if (existingCustomer == null) {
+            Customers newCustomer = new Customers();
+            newCustomer.setUsername(email);
+            newCustomer.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
 
             String fullName = oa2User.getAttribute("name");
-            String[] parts = fullName.split(" ", 2);
+            if (fullName != null && !fullName.isBlank()) {
+                String[] parts = fullName.trim().split("\\s+", 2);
+                newCustomer.setName(parts[0]);
+                newCustomer.setSurname(parts.length > 1 ? parts[1] : "");
+            } else {
+                newCustomer.setName("Google");
+                newCustomer.setSurname("User");
+            }
 
-            cNew.setName(parts[0]);
-            cNew.setSurname(parts.length > 1 ? parts[1] : "filankesov");
-            cNew.setAge(25);
-            cNew.setAzeid("AZE00000000");
-            cService.addCustomer(cNew);
+            newCustomer.setAge(18);
+            newCustomer.setAzeid("AZE00000000");
+
+            cService.addCustomer(newCustomer);
         }
+
         return oa2User;
     }
 }

@@ -1,16 +1,29 @@
 package com.company.MiniBankWebAppByUsingRest.transaction.dto;
 
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 public class TransactionDTO {
 
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm");
+
     private String id;
+
+    @NotBlank(message = "Sender account ID cannot be blank!")
     private String fromAccountId;
 
+    @NotBlank(message = "Recipient IBAN cannot be blank!")
     private String toIban;
+
+    @NotNull(message = "Transfer amount is required!")
+    @DecimalMin(value = "0.01", message = "Transfer amount must be greater than zero!")
     private BigDecimal amount;
+
     private String description;
     private LocalDateTime transactionDate;
     private String status;
@@ -21,14 +34,6 @@ public class TransactionDTO {
     public TransactionDTO() {
     }
 
-//    public TransactionDTO(Transaction t) {
-//        this.id = t.getId();
-//        this.toIban = t.getToIban();
-//        this.description = t.getDescription();
-//        this.transactionDate = t.getTransactionDate();
-//        this.fromAccountId = t.getFromAccount().getId();
-//        this.status = t.getStatus();
-//    }
     public String getId() {
         return id;
     }
@@ -98,8 +103,7 @@ public class TransactionDTO {
         if (transactionDate == null) {
             return "";
         }
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm");
-        return transactionDate.format(formatter);
+        return transactionDate.format(DATE_FORMATTER);
     }
 
     public String getRecipientName() {
@@ -118,15 +122,3 @@ public class TransactionDTO {
         this.recipientSurname = recipientSurname;
     }
 }
-
-//    public Transaction toEntity(AccountServiceInter accountService) {
-//        Accounts fromAcc = accountService.findAccountById(fromAccountId);
-//        Transaction t = new Transaction();
-//        t.setId(this.id);
-//        t.setAmount(this.amount);
-//        t.setDescription(this.description);
-//        t.setFromAccount(fromAcc);
-//        t.setToIban(this.toIban);
-//        t.setStatus(this.status);
-//        return t;
-//    }

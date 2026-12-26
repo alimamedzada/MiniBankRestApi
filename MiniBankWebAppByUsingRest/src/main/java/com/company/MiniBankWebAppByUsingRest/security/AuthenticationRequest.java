@@ -1,13 +1,17 @@
 package com.company.MiniBankWebAppByUsingRest.security;
 
+import jakarta.validation.constraints.NotBlank;
+
 public class AuthenticationRequest {
 
-    public AuthenticationRequest() {
-        System.out.println("AuthenticationRequest called");
-    }
-
+    @NotBlank(message = "Username cannot be blank!")
     private String username;
+
+    @NotBlank(message = "Password cannot be blank!")
     private String password;
+
+    public AuthenticationRequest() {
+    }
 
     public String getUsername() {
         return username;

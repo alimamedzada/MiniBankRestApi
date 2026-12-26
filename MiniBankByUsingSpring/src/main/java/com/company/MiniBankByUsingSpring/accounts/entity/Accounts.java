@@ -38,12 +38,6 @@ public class Accounts implements Serializable {
     @Version
     private Long version;
 
-    public Accounts() {
-        this.balance = BigDecimal.ZERO;
-        this.id = IdentifierUtil.generateAzerbaijanIBANId();
-        this.createDate = LocalDateTime.now();
-    }
-
     public Accounts(BigDecimal balance) {
         this.id = IdentifierUtil.generateAzerbaijanIBANId();
         this.balance = balance;
@@ -54,6 +48,10 @@ public class Accounts implements Serializable {
         this.id = accountId;
         this.balance = balance;
         this.createDate = createDate;
+    }
+
+    public Accounts() {
+
     }
 
     public String getId() {

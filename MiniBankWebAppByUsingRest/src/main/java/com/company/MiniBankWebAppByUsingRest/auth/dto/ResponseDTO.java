@@ -18,10 +18,10 @@ public class ResponseDTO {
         return dto;
     }
 
-    public static ResponseDTO of(Object obj, int errorCode, String successMessage) {
+    public static ResponseDTO of(Object obj, int errorCode, String errorMessage) {
         ResponseDTO dto = new ResponseDTO();
         dto.setObj(obj);
-        dto.setSuccessMessage(successMessage);
+        dto.setErrorMessage(errorMessage);
         dto.setErrorCode(errorCode);
         return dto;
     }

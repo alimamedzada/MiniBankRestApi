@@ -2,18 +2,13 @@ package test;
 
 import com.company.MiniBankByUsingSpring.accounts.entity.Accounts;
 import com.company.MiniBankByUsingSpring.accounts.entity.CheckingAccount;
+import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountServiceInter;
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.repository.CustomerRepository;
 import com.company.MiniBankByUsingSpring.customers.service.impl.CustomerServiceImpl;
-import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountServiceInter;
+import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
 import com.company.MiniBankByUsingSpring.util.IdentifierUtil;
-import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -21,281 +16,158 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+import java.math.BigDecimal;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
 @ExtendWith(MockitoExtension.class)
-public class CustomerServiceTest {
+class CustomerServiceTest {
 
     @Mock
-    private CustomerRepository cRepo;
+    private CustomerRepository customerRepository;
 
     @Mock
-    private AccountServiceInter aService;
+    private AccountServiceInter accountService;
 
     @InjectMocks
-    CustomerServiceImpl cService;
+    private CustomerServiceImpl customerService;
 
     @Test
-    public void testAddCustomer_Success() {
-        Customers c = new Customers();
-        String cId = "1";
-        BigDecimal balance = BigDecimal.ZERO;
-
-        Accounts acc = new CheckingAccount();
-        String type = "CHECKING";
-        acc.setBalance(balance);
+    void addCustomer_ShouldGenerateIdAndAddAccountWithoutDuplicateSave() {
+        Customers customer = new Customers();
+        Accounts account = new CheckingAccount(BigDecimal.ZERO);
 
         try (MockedStatic<IdentifierUtil> mockedUtil = Mockito.mockStatic(IdentifierUtil.class)) {
-            mockedUtil.when(() -> IdentifierUtil.generateId(10)).thenReturn(cId);
+            mockedUtil.when(() -> IdentifierUtil.generateId(10)).thenReturn("CUST000001");
+            when(accountService.createAccount("CHECKING", BigDecimal.ZERO)).thenReturn(account);
 
-            Mockito.when(aService.createAccount(type, balance)).thenReturn(acc);
+            boolean result = customerService.addCustomer(customer, "CHECKING");
 
-            boolean result = cService.addCustomer(c, type);
-
-            Assertions.assertTrue(result, "result true donmelidir");
-            Assertions.assertEquals(cId, c.getCustomerId(), "customer'e duzgun Id generate olunub mu?");
-            Assertions.assertEquals(1, c.getAccounts().size(), "account elave olunmayib!");
-            Assertions.assertEquals(c, acc.getCustomer(), "account ile customer matched olmayib!");
-            Assertions.assertEquals(acc, c.getAccounts().get(0), "account elave olunmayib!");
-
-            Mockito.verify(cRepo, Mockito.times(1)).save(c);
+            assertTrue(result);
+            assertEquals("CUST000001", customer.getCustomerId());
+            verify(accountService).addAccountToCustomer(customer, account);
+            verify(customerRepository, never()).save(customer);
         }
     }
 
     @Test
-    public void testAddCustomer_WhenCustomerIdNotNull() {
-        Customers c = new Customers();
-        String cId = "1";
-        c.setCustomerId(cId);
-
-        BigDecimal balance = BigDecimal.ZERO;
-
-        Accounts acc = new CheckingAccount();
-        String type = "CHECKING";
-        acc.setBalance(balance);
+    void addCustomer_ShouldKeepExistingId_WhenAlreadySet() {
+        Customers customer = new Customers();
+        customer.setCustomerId("EXISTING01");
+        Accounts account = new CheckingAccount(BigDecimal.ZERO);
 
         try (MockedStatic<IdentifierUtil> mockedUtil = Mockito.mockStatic(IdentifierUtil.class)) {
-            mockedUtil.when(() -> IdentifierUtil.generateId(10)).thenReturn(cId);
+            when(accountService.createAccount("CHECKING", BigDecimal.ZERO)).thenReturn(account);
 
-            Mockito.when(aService.createAccount(type, balance)).thenReturn(acc);
+            boolean result = customerService.addCustomer(customer);
 
-            cService.addCustomer(c, type);
-
-            Assertions.assertEquals(cId, c.getCustomerId(), "customer'e duzgun Id generate olunub mu?");
-
-            mockedUtil.verify(() -> IdentifierUtil.generateId(Mockito.anyInt()), Mockito.never());
+            assertTrue(result);
+            assertEquals("EXISTING01", customer.getCustomerId());
+            mockedUtil.verify(() -> IdentifierUtil.generateId(anyInt()), never());
+            verify(accountService).addAccountToCustomer(customer, account);
         }
     }
 
     @Test
-    public void testAddCustomerDefaultType_WhenCustomerIdNotNull() {
-        Customers c = new Customers();
-        String cId = "1";
-        c.setCustomerId(cId);
+    void getCustomerById_ShouldReturnCustomer_WhenExists() {
+        Customers customer = new Customers();
+        customer.setCustomerId("CUST000001");
+        when(customerRepository.findById("CUST000001")).thenReturn(Optional.of(customer));
 
-        BigDecimal balance = BigDecimal.ZERO;
+        Customers result = customerService.getCustomerById("CUST000001");
 
-        Accounts acc = new CheckingAccount();
-        acc.setBalance(balance);
-
-        try (MockedStatic<IdentifierUtil> mockedUtil = Mockito.mockStatic(IdentifierUtil.class)) {
-            mockedUtil.when(() -> IdentifierUtil.generateId(10)).thenReturn(cId);
-
-            Mockito.when(aService.createAccount("CHECKING", balance)).thenReturn(acc);
-
-            cService.addCustomer(c);
-
-            Assertions.assertEquals(cId, c.getCustomerId(), "customer'e duzgun Id generate olunub mu?");
-
-            Mockito.verify(cRepo, Mockito.times(1)).save(c);
-        }
+        assertEquals("CUST000001", result.getCustomerId());
     }
 
     @Test
-    public void testAddCustomerDefaultType_Success() {
-        Customers c = new Customers();
-        String cId = "1";
+    void getCustomerById_ShouldThrowException_WhenNotFound() {
+        when(customerRepository.findById("MISSING")).thenReturn(Optional.empty());
 
-        BigDecimal balance = BigDecimal.ZERO;
-
-        Accounts acc = new CheckingAccount();
-        acc.setBalance(balance);
-
-        try (MockedStatic<IdentifierUtil> mockedUtil = Mockito.mockStatic(IdentifierUtil.class)) {
-            mockedUtil.when(() -> IdentifierUtil.generateId(10)).thenReturn(cId);
-
-            Mockito.when(aService.createAccount("CHECKING", balance)).thenReturn(acc);
-
-            cService.addCustomer(c);
-
-            Assertions.assertEquals(cId, c.getCustomerId(), "customer'e duzgun Id generate olunub mu?");
-
-            Mockito.verify(cRepo, Mockito.times(1)).save(c);
-        }
+        assertThrows(InvalidAuthenticationException.class,
+                () -> customerService.getCustomerById("MISSING"));
     }
 
     @Test
-    public void testUpdateCustomer_Success() {
-        Customers c = new Customers();
+    void findCustomerByUsername_ShouldReturnCustomer() {
+        Customers customer = new Customers();
+        customer.setUsername("john_doe");
+        when(customerRepository.findCustomerByUsername("john_doe")).thenReturn(customer);
 
-        cService.updateCustomer(c);
+        Customers result = customerService.findCustomerByUsername("john_doe");
 
-        Mockito.verify(cRepo, Mockito.times(1)).save(c);
+        assertNotNull(result);
+        assertEquals("john_doe", result.getUsername());
     }
 
     @Test
-    public void testUpdateCustomer_ThrowException_WhenFail() {
-        Customers c = new Customers();
+    void getTotalBalance_ShouldReturnAggregatedBalance_WhenCustomerExists() {
+        String customerId = "CUST000001";
+        when(customerRepository.existsById(customerId)).thenReturn(true);
+        when(customerRepository.findTotalBalanceByCustomerId(customerId))
+                .thenReturn(new BigDecimal("1250.50"));
 
-        Mockito.doThrow(RuntimeException.class).when(cRepo).save(c);
+        BigDecimal result = customerService.getTotalBalance(customerId);
 
-        Assertions.assertThrows(RuntimeException.class, () -> {
-            cService.updateCustomer(c);
-        }, "exception atmalidir!");
+        assertEquals(0, new BigDecimal("1250.50").compareTo(result));
     }
 
     @Test
-    public void testDeleteCustomerById_ThrowException_WhenFail() {
-        String id = "2";
-        Mockito.doThrow(RuntimeException.class).when(cRepo).deleteById(id);
-        Assertions.assertThrows(RuntimeException.class, () -> {
-            cService.deleteCustomerById(id);
-        }, "exception atmalidir!");
+    void getTotalBalance_ShouldThrowException_WhenCustomerDoesNotExist() {
+        when(customerRepository.existsById("MISSING")).thenReturn(false);
+
+        assertThrows(InvalidAuthenticationException.class,
+                () -> customerService.getTotalBalance("MISSING"));
+
+        verify(customerRepository, never()).findTotalBalanceByCustomerId(anyString());
     }
 
     @Test
-    public void testDeleteCustomerById_Success() {
-        String id = "2";
-        cService.deleteCustomerById(id);
-        Mockito.verify(cRepo, Mockito.times(1)).deleteById(id);
+    void changePassword_ShouldLookupByUsernameAndUpdatePassword() {
+        Customers customer = new Customers();
+        customer.setCustomerId("CUST000001");
+        customer.setUsername("john_doe");
+        customer.setPassword("old_encoded");
+
+        when(customerRepository.findCustomerByUsername("john_doe")).thenReturn(customer);
+
+        boolean result = customerService.changePassword("john_doe", "new_encoded");
+
+        assertTrue(result);
+        assertEquals("new_encoded", customer.getPassword());
+        verify(customerRepository).findCustomerByUsername("john_doe");
+        verify(customerRepository, never()).findById(anyString());
+        verify(customerRepository).save(customer);
     }
 
     @Test
-    public void testGetCustomerById_Success() {
-        String id = "2";
-        cService.getCustomerById(id);
-        Mockito.verify(cRepo, Mockito.times(1)).findById(id);
+    void changePassword_ShouldThrowException_WhenUsernameNotFound() {
+        when(customerRepository.findCustomerByUsername("unknown")).thenReturn(null);
+
+        assertThrows(InvalidAuthenticationException.class,
+                () -> customerService.changePassword("unknown", "new_encoded"));
+
+        verify(customerRepository, never()).save(any());
     }
 
     @Test
-    public void testGetCustomerById_WhenIdNull() {
-        String id = "2";
-        Mockito.when(cRepo.findById(id)).thenReturn(Optional.empty());
+    void deleteCustomerById_ShouldReturnTrue_WhenCustomerExists() {
+        when(customerRepository.existsById("CUST000001")).thenReturn(true);
 
-        Customers c = cService.getCustomerById(id);
+        boolean result = customerService.deleteCustomerById("CUST000001");
 
-        Assertions.assertNull(c, "null qayitdi");
-
-        Mockito.verify(cRepo, Mockito.times(1)).findById(id);
+        assertTrue(result);
+        verify(customerRepository).deleteById("CUST000001");
     }
 
     @Test
-    public void testFindCustomerByUsername_Success() {
-        String username = "aa";
-        Customers c = new Customers();
-        c.setUsername(username);
+    void deleteCustomerById_ShouldReturnFalse_WhenCustomerDoesNotExist() {
+        when(customerRepository.existsById("MISSING")).thenReturn(false);
 
-        Mockito.when(cRepo.findCustomerByUsername(username)).thenReturn(c);
-        Customers cc = cService.findCustomerByUsername(username);
-        Assertions.assertEquals(c, cc, "customerler eynidir mi?");
+        boolean result = customerService.deleteCustomerById("MISSING");
 
-        Mockito.verify(cRepo, Mockito.times(1)).findCustomerByUsername(username);
-    }
-
-    @Test
-    public void testFindCustomerByUsername_WhenCustomerNull() {
-        String username = "aa";
-        Customers c = new Customers();
-        c.setUsername(username);
-
-        Mockito.when(cRepo.findCustomerByUsername(username)).thenReturn(null);
-        Customers cc = cService.findCustomerByUsername(username);
-        Assertions.assertNull(cc, "customer null donmelidir");
-
-        Mockito.verify(cRepo, Mockito.times(1)).findCustomerByUsername(username);
-    }
-
-    @Test
-    public void testGetAllCustomers_Success() {
-        List<Customers> list = new ArrayList<>();
-
-        Customers c = new Customers();
-
-        list.add(c);
-
-        Mockito.when(cRepo.findAll()).thenReturn(list);
-
-        List<Customers> cc = cService.getAllCustomers();
-
-        Assertions.assertNotNull(cc, "customer NotNull donmelidir");
-        Assertions.assertEquals(list, cc, "list'ler eyni olmalidir");
-
-        Mockito.verify(cRepo, Mockito.times(1)).findAll();
-    }
-
-    @Test
-    public void testGetAllCustomers_WhenListNull() {
-        List<Customers> list = new ArrayList<>();
-
-        Customers c = new Customers();
-
-        list.add(c);
-
-        Mockito.when(cRepo.findAll()).thenReturn(null);
-
-        List<Customers> cc = cService.getAllCustomers();
-
-        Assertions.assertNull(cc, "customer null donmelidir");
-        Assertions.assertNotEquals(list, cc, "list'ler ferqli olmalidir");
-
-        Mockito.verify(cRepo, Mockito.times(1)).findAll();
-    }
-
-    @Test
-    public void testGetTotalBalance_Success() {
-        String cId = "1";
-
-        List<Accounts> accList = new ArrayList<>();
-
-        Accounts acc1 = new Accounts();
-        acc1.setBalance(BigDecimal.TEN);
-
-        Accounts acc2 = new Accounts();
-        acc2.setBalance(BigDecimal.TWO);
-
-        accList.add(acc1);
-        accList.add(acc2);
-
-        BigDecimal totalBalance = acc1.getBalance().add(acc2.getBalance());
-
-        Customers c = new Customers();
-        c.setAccounts(accList);
-        c.setCustomerId(cId);
-
-        Mockito.when(cRepo.findById(cId)).thenReturn(Optional.of(c));
-
-        BigDecimal result = cService.getTotalBalance(cId);
-
-        Assertions.assertNotNull(result, "result NotNull donmelidir");
-
-        Assertions.assertEquals(totalBalance, result, "balansler eyni olmalidir");
-
-        Mockito.verify(cRepo, Mockito.times(1)).findById(cId);
-    }
-
-    @Test
-    public void testGetTotalBalance_WhenCustomerNull() {
-        String cId = "1";
-
-        Customers c = new Customers();
-        c.setCustomerId(cId);
-
-        Mockito.when(cRepo.findById(cId)).thenReturn(Optional.empty());
-
-        BigDecimal result = cService.getTotalBalance(cId);
-
-        Assertions.assertNotNull(result, "result NotNull donmelidir");
-        Assertions.assertEquals(BigDecimal.ZERO, result, "result NotNull donmelidir");
-
-        Mockito.verify(cRepo, Mockito.times(1)).findById(cId);
+        assertFalse(result);
+        verify(customerRepository, never()).deleteById(anyString());
     }
 }

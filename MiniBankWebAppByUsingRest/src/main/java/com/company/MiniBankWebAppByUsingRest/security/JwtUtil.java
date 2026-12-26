@@ -1,39 +1,38 @@
 package com.company.MiniBankWebAppByUsingRest.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
-import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
-import org.springframework.beans.factory.annotation.Value;
 
 @Component
 public class JwtUtil {
 
+    private final SecretKey key;
+    private final long expirationMs;
 
-    @Value("${jwt.secret}")
-    private String SECRET_KEY;
-    private SecretKey key;
-
-    @PostConstruct
-    public void init() {
-        if (SECRET_KEY == null) {
-            throw new RuntimeException(" 'jwt.secret' not found!");
+    public JwtUtil(
+            @Value("${jwt.secret}") String secretKey,
+            @Value("${jwt.expiration-ms:1200000}") long expirationMs) {
+        if (secretKey == null || secretKey.isBlank()) {
+            throw new IllegalStateException("'jwt.secret' property must not be null or blank!");
         }
-        this.key = Keys.hmacShaKeyFor(SECRET_KEY.getBytes());
+        this.key = Keys.hmacShaKeyFor(secretKey.getBytes(StandardCharsets.UTF_8));
+        this.expirationMs = expirationMs;
     }
 
     public String extractUsername(String token) {
-        Claims claim = extractAllClaims(token);
-        return claim.getSubject();
+        return extractAllClaims(token).getSubject();
     }
 
     public Date extractExpiration(String token) {
-        Claims claim = extractAllClaims(token);
-        return claim.getExpiration();
+        return extractAllClaims(token).getExpiration();
     }
 
     private Claims extractAllClaims(String token) {
@@ -44,21 +43,28 @@ public class JwtUtil {
                 .getPayload();
     }
 
-    private Boolean isTokenExpired(String token) {
-        return extractExpiration(token).before(new Date());
-    }
-
     public String generateToken(String username) {
+        long now = System.currentTimeMillis();
         return Jwts.builder()
                 .subject(username)
-                .issuedAt(new Date(System.currentTimeMillis()))
-                .expiration(new Date(System.currentTimeMillis() + 1000 * 60 * 20))
+                .issuedAt(new Date(now))
+                .expiration(new Date(now + expirationMs))
                 .signWith(key)
                 .compact();
     }
 
-    public Boolean validateToken(String token, String username) {
-        final String extractedUsername = extractUsername(token);
-        return (extractedUsername.equals(username) && !isTokenExpired(token));
+    public boolean validateToken(String token, String username) {
+        if (token == null || token.isBlank() || username == null || username.isBlank()) {
+            return false;
+        }
+        try {
+            Claims claims = extractAllClaims(token);
+            Date expiration = claims.getExpiration();
+            return username.equals(claims.getSubject())
+                    && expiration != null
+                    && !expiration.before(new Date());
+        } catch (JwtException | IllegalArgumentException e) {
+            return false;
+        }
     }
 }

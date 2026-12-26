@@ -21,4 +21,6 @@ public interface CustomerServiceInter  {
     boolean deleteCustomerById(String id);
 
     BigDecimal getTotalBalance(String customerId);
+
+    boolean changePassword(String username, String encodedNewPassword);
 }
