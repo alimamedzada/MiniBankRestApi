@@ -3,6 +3,7 @@ package com.company.MiniBankWebAppByUsingRest.exception;
 import com.company.MiniBankByUsingSpring.accounts.exception.InsufficientBalanceException;
 import com.company.MiniBankByUsingSpring.accounts.exception.InvalidAccountException;
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
+import com.company.MiniBankByUsingSpring.transaction.exception.IdempotencyConflictException;
 import jakarta.persistence.OptimisticLockException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,6 +84,16 @@ class GlobalExceptionHandlerTest {
         assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
         assertEquals(409, response.getBody().getErrorCode());
         assertFalse(response.getBody().getErrorMessage().contains("uk_username"));
+    }
+
+    @Test
+    void handleIdempotencyConflict_ShouldReturn409() {
+        ResponseEntity<ErrorResponseDTO> response = handler.handleConflict(
+                new IdempotencyConflictException("Idempotency-Key was already used with a different request payload."),
+                request);
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        assertEquals(409, response.getBody().getErrorCode());
     }
 
     @Test

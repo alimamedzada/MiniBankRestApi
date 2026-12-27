@@ -5,6 +5,8 @@ import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountServiceIn
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
+import com.company.MiniBankByUsingSpring.transaction.service.inter.IdempotencyResult;
+import com.company.MiniBankByUsingSpring.transaction.service.inter.IdempotencyServiceInter;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
 import com.company.MiniBankWebAppByUsingRest.account.dto.AccountsDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
@@ -12,6 +14,8 @@ import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.*;
 import com.company.MiniBankWebAppByUsingRest.transaction.mapper.TransactionMapper;
 import jakarta.validation.Valid;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
@@ -27,22 +31,28 @@ import java.util.stream.Collectors;
 @RestController
 public class MoneyTransferRestController {
 
+    private static final String IDEMPOTENCY_REPLAYED_HEADER = "Idempotency-Replayed";
+    private static final String TRANSFER_SUCCESS_MESSAGE = "The transfer process has been successfully completed.";
+
     private final AccountServiceInter aService;
     private final CustomerServiceInter cService;
     private final CustomersMapper cMapper;
     private final TransactionServiceInter tService;
     private final TransactionMapper tMapper;
+    private final IdempotencyServiceInter idempotencyService;
 
     public MoneyTransferRestController(AccountServiceInter aService,
                                        CustomerServiceInter cService,
                                        TransactionMapper tMapper,
                                        CustomersMapper cMapper,
-                                       TransactionServiceInter tService) {
+                                       TransactionServiceInter tService,
+                                       IdempotencyServiceInter idempotencyService) {
         this.tMapper = tMapper;
         this.cMapper = cMapper;
         this.cService = cService;
         this.aService = aService;
         this.tService = tService;
+        this.idempotencyService = idempotencyService;
     }
 
     @GetMapping("/money-transfer")
@@ -80,36 +90,108 @@ public class MoneyTransferRestController {
 
     @PostMapping("/transfer-process")
     public ResponseEntity<ResponseDTO> transferMoney(
-            @Valid @RequestBody TransactionDTO tDto, Principal principal) {
+            @Valid @RequestBody TransactionDTO tDto,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            Principal principal) {
         if (principal == null) {
             throw new InvalidAuthenticationException("Authenticated user not found!");
         }
 
-        Accounts fromAcc = aService.findAccountById(tDto.getFromAccountId());
-        if (fromAcc.getCustomer() == null
-                || !principal.getName().equals(fromAcc.getCustomer().getUsername())) {
-            throw new AccessDeniedException("You do not have permission to transfer from this account.");
-        }
-
-        aService.transfer(
+        String username = principal.getName();
+        String requestHash = idempotencyService.computeRequestHash(
+                "/transfer-process",
                 tDto.getFromAccountId(),
                 tDto.getToIban(),
                 tDto.getAmount(),
                 tDto.getDescription()
         );
-        return ResponseEntity.ok(ResponseDTO.of(tDto, "The transfer process has been successfully completed."));
+
+        return executeIdempotently(
+                idempotencyKey,
+                username,
+                "/transfer-process",
+                requestHash,
+                tDto,
+                () -> {
+                    Accounts fromAcc = aService.findAccountById(tDto.getFromAccountId());
+                    if (fromAcc.getCustomer() == null
+                            || !username.equals(fromAcc.getCustomer().getUsername())) {
+                        throw new AccessDeniedException("You do not have permission to transfer from this account.");
+                    }
+                    aService.transfer(
+                            tDto.getFromAccountId(),
+                            tDto.getToIban(),
+                            tDto.getAmount(),
+                            tDto.getDescription()
+                    );
+                }
+        );
     }
 
     @PostMapping("/quick-transfer-process")
     public ResponseEntity<ResponseDTO> quickTransferMoney(
-            @Valid @RequestBody QuickTransferDTO dto, Principal principal) {
+            @Valid @RequestBody QuickTransferDTO dto,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            Principal principal) {
         Customers customer = getAuthenticatedCustomer(principal);
-
         dto.setCustomerId(customer.getCustomerId());
 
-        aService.quickTransfer(dto.getCustomerId(), dto.getToIban(), dto.getAmount());
+        String requestHash = idempotencyService.computeRequestHash(
+                "/quick-transfer-process",
+                customer.getCustomerId(),
+                dto.getToIban(),
+                dto.getAmount()
+        );
 
-        return ResponseEntity.ok(ResponseDTO.of(dto, "The transfer process has been successfully completed."));
+        return executeIdempotently(
+                idempotencyKey,
+                principal.getName(),
+                "/quick-transfer-process",
+                requestHash,
+                dto,
+                () -> aService.quickTransfer(dto.getCustomerId(), dto.getToIban(), dto.getAmount())
+        );
+    }
+
+    private ResponseEntity<ResponseDTO> executeIdempotently(
+            String idempotencyKey,
+            String username,
+            String endpoint,
+            String requestHash,
+            Object payload,
+            Runnable action) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            action.run();
+            return ResponseEntity.ok(ResponseDTO.of(payload, TRANSFER_SUCCESS_MESSAGE));
+        }
+
+        IdempotencyResult lockResult;
+        try {
+            lockResult = idempotencyService.tryAcquireLock(idempotencyKey, username, endpoint, requestHash);
+        } catch (DataIntegrityViolationException concurrentRace) {
+            lockResult = idempotencyService.resolveExistingRecord(idempotencyKey, username, requestHash);
+        }
+
+        if (lockResult.replayed()) {
+            String message = lockResult.responseMessage() != null
+                    ? lockResult.responseMessage()
+                    : TRANSFER_SUCCESS_MESSAGE;
+            return ResponseEntity.status(lockResult.responseStatus())
+                    .header(IDEMPOTENCY_REPLAYED_HEADER, "true")
+                    .body(ResponseDTO.of(payload, message));
+        }
+
+        try {
+            action.run();
+            idempotencyService.markCompleted(
+                    idempotencyKey, username, HttpStatus.OK.value(), TRANSFER_SUCCESS_MESSAGE);
+            return ResponseEntity.ok()
+                    .header(IDEMPOTENCY_REPLAYED_HEADER, "false")
+                    .body(ResponseDTO.of(payload, TRANSFER_SUCCESS_MESSAGE));
+        } catch (RuntimeException ex) {
+            idempotencyService.releaseLock(idempotencyKey, username);
+            throw ex;
+        }
     }
 
     private Customers getAuthenticatedCustomer(Principal principal) {

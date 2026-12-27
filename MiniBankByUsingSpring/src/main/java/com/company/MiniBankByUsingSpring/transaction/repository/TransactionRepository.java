@@ -14,8 +14,5 @@ public interface TransactionRepository extends JpaRepository<Transaction, String
     List<Transaction> findByAccountId(@Param("accountId") String accountId);
 
     @Query("SELECT t FROM Transaction t WHERE t.fromAccount.customer.customerId = :customerId OR t.toIban IN (SELECT a.id FROM Accounts a WHERE a.customer.customerId = :customerId) ORDER BY t.transactionDate DESC")
-    List<Transaction> findAllByCustomerId(@Param("customerId") String customerId);
-
-    @Query("SELECT t FROM Transaction t WHERE t.fromAccount.customer.customerId = :cId OR t.toIban IN (SELECT a.id FROM Accounts a WHERE a.customer.customerId = :cId) ORDER BY t.transactionDate DESC")
-    List<Transaction> findCustomerTransactionHistory(@Param("cId") String customerId, Pageable pageable);
+    List<Transaction> findAllByCustomerId(@Param("customerId") String customerId, Pageable pageable);
 }

@@ -76,14 +76,14 @@ public class TransactionServiceImpl implements TransactionServiceInter {
     @Override
     @Transactional(readOnly = true)
     public List<Transaction> getTransactionsByCustomerId(String customerId) {
-        return tRepository.findAllByCustomerId(customerId);
+        return tRepository.findAllByCustomerId(customerId, Pageable.unpaged());
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<Transaction> getRecentTransactionsByCustomerId(
             String customerId, int limit) {
-        return tRepository.findCustomerTransactionHistory(customerId, Pageable.ofSize(limit));
+        return tRepository.findAllByCustomerId(customerId, Pageable.ofSize(limit));
     }
 
     @Override

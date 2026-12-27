@@ -2,10 +2,13 @@ package com.company.MiniBankWebAppByUsingRest.transaction.controller;
 
 import com.company.MiniBankByUsingSpring.accounts.entity.Accounts;
 import com.company.MiniBankByUsingSpring.accounts.entity.CheckingAccount;
+import com.company.MiniBankByUsingSpring.accounts.exception.InsufficientBalanceException;
 import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountServiceInter;
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
 import com.company.MiniBankByUsingSpring.transaction.entity.Transaction;
+import com.company.MiniBankByUsingSpring.transaction.service.inter.IdempotencyResult;
+import com.company.MiniBankByUsingSpring.transaction.service.inter.IdempotencyServiceInter;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
@@ -19,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -29,6 +33,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -48,6 +53,9 @@ class MoneyTransferRestControllerTest {
 
     @Mock
     private TransactionServiceInter transactionService;
+
+    @Mock
+    private IdempotencyServiceInter idempotencyService;
 
     @InjectMocks
     private MoneyTransferRestController moneyTransferRestController;
@@ -98,7 +106,7 @@ class MoneyTransferRestControllerTest {
     }
 
     @Test
-    void transferMoney_ShouldTransfer_WhenUserOwnsSourceAccount() {
+    void transferMoney_ShouldTransferAndMarkCompleted_WhenIdempotencyKeyIsNew() {
         Customers owner = new Customers();
         owner.setUsername("john_doe");
 
@@ -113,12 +121,88 @@ class MoneyTransferRestControllerTest {
         dto.setDescription("Lunch");
 
         Principal principal = () -> "john_doe";
+        when(idempotencyService.computeRequestHash(any(Object[].class))).thenReturn("hash-1");
+        when(idempotencyService.tryAcquireLock("idem-123", "john_doe", "/transfer-process", "hash-1"))
+                .thenReturn(IdempotencyResult.acquired());
         when(accountService.findAccountById("IBAN_FROM")).thenReturn(fromAcc);
 
-        ResponseEntity<ResponseDTO> response = moneyTransferRestController.transferMoney(dto, principal);
+        ResponseEntity<ResponseDTO> response = moneyTransferRestController.transferMoney(dto, "idem-123", principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("false", response.getHeaders().getFirst("Idempotency-Replayed"));
         verify(accountService).transfer("IBAN_FROM", "IBAN_TO", new BigDecimal("50.00"), "Lunch");
+        verify(idempotencyService).markCompleted(
+                "idem-123", "john_doe", 200, "The transfer process has been successfully completed.");
+    }
+
+    @Test
+    void transferMoney_ShouldReplayWithoutExecutingTransfer_WhenKeyAlreadyCompleted() {
+        TransactionDTO dto = new TransactionDTO();
+        dto.setFromAccountId("IBAN_FROM");
+        dto.setToIban("IBAN_TO");
+        dto.setAmount(new BigDecimal("50.00"));
+
+        Principal principal = () -> "john_doe";
+        when(idempotencyService.computeRequestHash(any(Object[].class))).thenReturn("hash-1");
+        when(idempotencyService.tryAcquireLock("idem-123", "john_doe", "/transfer-process", "hash-1"))
+                .thenReturn(IdempotencyResult.replayed(200, "The transfer process has been successfully completed."));
+
+        ResponseEntity<ResponseDTO> response = moneyTransferRestController.transferMoney(dto, "idem-123", principal);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("true", response.getHeaders().getFirst("Idempotency-Replayed"));
+        verifyNoInteractions(accountService);
+        verify(idempotencyService, never()).markCompleted(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void transferMoney_ShouldReleaseLockAndRethrow_WhenTransferFails() {
+        Customers owner = new Customers();
+        owner.setUsername("john_doe");
+
+        Accounts fromAcc = new CheckingAccount(new BigDecimal("10.00"));
+        fromAcc.setId("IBAN_FROM");
+        fromAcc.setCustomer(owner);
+
+        TransactionDTO dto = new TransactionDTO();
+        dto.setFromAccountId("IBAN_FROM");
+        dto.setToIban("IBAN_TO");
+        dto.setAmount(new BigDecimal("50.00"));
+
+        Principal principal = () -> "john_doe";
+        when(idempotencyService.computeRequestHash(any(Object[].class))).thenReturn("hash-1");
+        when(idempotencyService.tryAcquireLock("idem-fail", "john_doe", "/transfer-process", "hash-1"))
+                .thenReturn(IdempotencyResult.acquired());
+        when(accountService.findAccountById("IBAN_FROM")).thenReturn(fromAcc);
+        when(accountService.transfer("IBAN_FROM", "IBAN_TO", new BigDecimal("50.00"), null))
+                .thenThrow(new InsufficientBalanceException("Insufficient balance"));
+
+        assertThrows(InsufficientBalanceException.class,
+                () -> moneyTransferRestController.transferMoney(dto, "idem-fail", principal));
+
+        verify(idempotencyService).releaseLock("idem-fail", "john_doe");
+        verify(idempotencyService, never()).markCompleted(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void transferMoney_ShouldResolveConcurrentRace_WhenUniqueConstraintHit() {
+        TransactionDTO dto = new TransactionDTO();
+        dto.setFromAccountId("IBAN_FROM");
+        dto.setToIban("IBAN_TO");
+        dto.setAmount(new BigDecimal("50.00"));
+
+        Principal principal = () -> "john_doe";
+        when(idempotencyService.computeRequestHash(any(Object[].class))).thenReturn("hash-1");
+        when(idempotencyService.tryAcquireLock("idem-race", "john_doe", "/transfer-process", "hash-1"))
+                .thenThrow(new DataIntegrityViolationException("duplicate key"));
+        when(idempotencyService.resolveExistingRecord("idem-race", "john_doe", "hash-1"))
+                .thenReturn(IdempotencyResult.replayed(200, "The transfer process has been successfully completed."));
+
+        ResponseEntity<ResponseDTO> response = moneyTransferRestController.transferMoney(dto, "idem-race", principal);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("true", response.getHeaders().getFirst("Idempotency-Replayed"));
+        verifyNoInteractions(accountService);
     }
 
     @Test
@@ -139,13 +223,13 @@ class MoneyTransferRestControllerTest {
         when(accountService.findAccountById("IBAN_FROM")).thenReturn(fromAcc);
 
         assertThrows(AccessDeniedException.class,
-                () -> moneyTransferRestController.transferMoney(dto, attacker));
+                () -> moneyTransferRestController.transferMoney(dto, null, attacker));
 
         verify(accountService, never()).transfer(any(), any(), any(), any());
     }
 
     @Test
-    void quickTransferMoney_ShouldOverrideCustomerIdFromPrincipal() {
+    void quickTransferMoney_ShouldOverrideCustomerIdFromPrincipalAndUseIdempotency() {
         Customers customer = new Customers();
         customer.setCustomerId("CUST-REAL");
         customer.setUsername("john_doe");
@@ -157,11 +241,17 @@ class MoneyTransferRestControllerTest {
 
         Principal principal = () -> "john_doe";
         when(customerService.findCustomerByUsername("john_doe")).thenReturn(customer);
+        when(idempotencyService.computeRequestHash(any(Object[].class))).thenReturn("quick-hash");
+        when(idempotencyService.tryAcquireLock("q-key", "john_doe", "/quick-transfer-process", "quick-hash"))
+                .thenReturn(IdempotencyResult.acquired());
 
-        ResponseEntity<ResponseDTO> response = moneyTransferRestController.quickTransferMoney(dto, principal);
+        ResponseEntity<ResponseDTO> response = moneyTransferRestController.quickTransferMoney(dto, "q-key", principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("CUST-REAL", dto.getCustomerId());
+        assertEquals("false", response.getHeaders().getFirst("Idempotency-Replayed"));
         verify(accountService).quickTransfer("CUST-REAL", "IBAN_TO", new BigDecimal("25.00"));
+        verify(idempotencyService).markCompleted(
+                "q-key", "john_doe", 200, "The transfer process has been successfully completed.");
     }
 }

@@ -6,6 +6,7 @@ import com.company.MiniBankByUsingSpring.accounts.exception.InvalidAmountExcepti
 import com.company.MiniBankByUsingSpring.accounts.exception.WithdrawalLimitExceededException;
 import com.company.MiniBankByUsingSpring.exception.InputValidationException;
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
+import com.company.MiniBankByUsingSpring.transaction.exception.IdempotencyConflictException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -83,9 +84,9 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.NOT_FOUND, ex.getMessage(), request, null);
     }
 
-    @ExceptionHandler(IllegalStateException.class)
+    @ExceptionHandler({IllegalStateException.class, IdempotencyConflictException.class})
     public ResponseEntity<ErrorResponseDTO> handleConflict(
-            IllegalStateException ex, HttpServletRequest request) {
+            RuntimeException ex, HttpServletRequest request) {
         return buildResponse(HttpStatus.CONFLICT, ex.getMessage(), request, null);
     }
 

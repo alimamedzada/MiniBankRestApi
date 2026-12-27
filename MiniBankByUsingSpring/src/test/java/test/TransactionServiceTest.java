@@ -97,6 +97,19 @@ class TransactionServiceTest {
     }
 
     @Test
+    void getTransactionsByCustomerId_ShouldUseUnpagedQuery() {
+        Transaction tx = new Transaction();
+        tx.setId("TX-ALL");
+        when(transactionRepository.findAllByCustomerId("CUST000001", Pageable.unpaged()))
+                .thenReturn(List.of(tx));
+
+        List<Transaction> result = transactionService.getTransactionsByCustomerId("CUST000001");
+
+        assertEquals(1, result.size());
+        verify(transactionRepository).findAllByCustomerId("CUST000001", Pageable.unpaged());
+    }
+
+    @Test
     void getCustomerRecentTransactions_ShouldUseFetchedCustomerAndLimitToFive() {
         Customers principal = new Customers();
         principal.setUsername("john_doe");
@@ -109,13 +122,13 @@ class TransactionServiceTest {
         tx.setId("TX-1");
 
         when(customerRepository.findCustomerByUsername("john_doe")).thenReturn(persisted);
-        when(transactionRepository.findCustomerTransactionHistory(eq("CUST000001"), eq(Pageable.ofSize(5))))
+        when(transactionRepository.findAllByCustomerId(eq("CUST000001"), eq(Pageable.ofSize(5))))
                 .thenReturn(List.of(tx));
 
         List<Transaction> result = transactionService.getCustomerRecentTransactions(principal);
 
         assertEquals(1, result.size());
-        verify(transactionRepository).findCustomerTransactionHistory("CUST000001", Pageable.ofSize(5));
+        verify(transactionRepository).findAllByCustomerId("CUST000001", Pageable.ofSize(5));
     }
 
     @Test
@@ -126,6 +139,6 @@ class TransactionServiceTest {
 
         assertThrows(InvalidAuthenticationException.class,
                 () -> transactionService.getCustomerRecentTransactions(principal));
-        verify(transactionRepository, never()).findCustomerTransactionHistory(anyString(), any());
+        verify(transactionRepository, never()).findAllByCustomerId(anyString(), any());
     }
 }
