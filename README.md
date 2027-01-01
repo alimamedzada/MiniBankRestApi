@@ -1,12 +1,14 @@
 # 🏦 MiniBank — Full-Stack Banking Application
 
-A full-stack banking application built with **Spring Boot REST API** (backend) and **Vanilla JS + Bootstrap** (frontend), featuring JWT authentication, Spring Security, and a complete transaction management system.
+A full-stack internet banking application built with **Java 21**, **Spring Boot 4.1.1**, **PostgreSQL**, and **Gradle 9.6.0 multi-module** architecture (backend), paired with a lightweight **Bootstrap 5.3 + Vanilla JavaScript** client (`MiniBankClient`).
+
+Designed with production-oriented banking practices: **Stateless JWT + Hybrid Google OAuth2**, **Idempotency-Key** protection against duplicate transfers, **Optimistic Locking (`@Version`)**, polymorphic **Checking vs. Savings** account policies, **OpenPDF** bank statement generation, centralized exception handling, and **107 JUnit 5 + Mockito unit tests**.
 
 ---
 
 ## 📌 Project Overview
 
-MiniBank simulates a real-world internet banking system where customers can manage accounts, transfer money, and track transaction history. The project was developed iteratively — from a console application to a production-style REST API with a separate client application.
+MiniBank simulates an internet banking system where customers can register or sign in with Google, manage Checking and Savings accounts, execute idempotent internal/external transfers, filter transaction history, and export PDF account statements. The project evolved iteratively from a Java SE console app to a multi-module Spring Boot REST API with a decoupled web client.
 
 ### Evolution of the Project
 
@@ -15,85 +17,92 @@ MiniBank simulates a real-world internet banking system where customers can mana
 | v1 — Console App | `MiniBank` | Java SE, OOP |
 | v2 — Web App (JDBC) | `MiniBankWebApp` | JDBC, Servlet/JSP |
 | v3 — Spring MVC | `MiniBankWebAppByUsingSpringMVC` | Spring MVC, Thymeleaf |
-| v4 — REST API | `MiniBankRestApi` | Spring Boot, Spring Security, JWT |
-| v5 — REST Client | `MiniBankClient` | HTML, CSS, JavaScript, Bootstrap 5 |
+| v4 — REST API | `MiniBankRestApi` | Java 21, Spring Boot 4.1.1, Spring Security, JWT, OAuth2, PostgreSQL, Gradle |
+| v5 — REST Client | `MiniBankClient` | HTML5, CSS3, Bootstrap 5.3, Vanilla JS (`fetch`) |
 
 ---
 
-## ✨ Features
+## ✨ Key Features
 
-- **JWT Authentication** — Stateless login with JSON Web Tokens
-- **OAuth2 Integration** — Google login support
-- **Account Management** — Create Checking and Savings accounts
-- **Money Transfer** — Transfer between accounts with validation
-- **Quick Transfer** — Fast transfer from dashboard
-- **Transaction History** — Filter by keyword, date, and type (INCOMING / OUTGOING / INTERNAL)
-- **Balance Tracking** — Real-time total balance across all accounts
-- **Exception Handling** — Custom exceptions: `InsufficientBalanceException`, `InvalidAccountException`, `InvalidAmountException`
-- **Unit Tests** — JUnit 5 + Mockito coverage for all service layers
+- **Stateless JWT & Hybrid Google OAuth2 Authentication**
+  - Local registration/login with **BCrypt** password hashing and **JWT Bearer tokens** (`jjwt 0.12.6`).
+  - Google OAuth2 (OIDC) sign-in with automatic customer provisioning and a `hasLocalPassword` flag so OAuth2 users can set an initial local password without needing a current password.
+- **Polymorphic Account Policies (`CheckingAccount` vs. `SavingsAccount`)**
+  - JPA `SINGLE_TABLE` inheritance with rich domain behavior (no `instanceof` branching in services):
+  - **Checking Account:** 24/7 unrestricted transfers, `0%` fee, no daily withdrawal cap.
+  - **Savings Account:**
+    - Night-time anti-fraud restriction (`00:00 – 06:00`) powered by injectable `java.time.Clock`.
+    - Tiered `2%` fee (`RoundingMode.HALF_EVEN`) on the portion of a withdrawal exceeding `500.00 AZN`.
+    - Daily withdrawal limit of `20%` of the day's opening balance, with a full-withdrawal exemption when balance is below `50.00 AZN`.
+- **Safe Atomic Account Opening & Audit Protection**
+  - New accounts open with `0.00 AZN` by default or can be funded atomically (`@Transactional`) via transfer from an existing owned account (`sourceAccountId`).
+  - No `CascadeType.REMOVE` on account transactions; deleting accounts with remaining balance or transaction history is blocked (`409 Conflict`).
+- **Idempotent Money Transfers & Concurrency Safety**
+  - `Idempotency-Key` header support (`REQUIRES_NEW` lock acquisition, SHA-256 request payload hashing, `Idempotency-Replayed` response header, `409 Conflict` on payload mismatch or concurrent race).
+  - `@Version` Optimistic Locking on `Accounts` to prevent lost updates during concurrent transfers.
+  - Smart Quick Transfer routing (prefers fee-free Checking accounts over Savings accounts).
+  - Batch `JOIN FETCH` recipient loading to eliminate N+1 queries.
+- **Transaction History & OpenPDF Statement Export**
+  - Filter transactions by `keyword`, `type` (`INCOMING` / `OUTGOING` / `INTERNAL` / `ALL`), and `date` (`yyyy-MM-dd`).
+  - Download formatted PDF bank statements (`GET /transaction-history/export/pdf`) generated with **OpenPDF 2.0.3**.
+- **Consistent API Contract & Error Handling**
+  - Unified generic `ApiResponse<T>` envelope across all REST controllers.
+  - Centralized `@RestControllerAdvice` (`GlobalExceptionHandler`) returning structured `ErrorResponseDTO` responses with proper HTTP status codes (`400`, `401`, `403`, `404`, `409`, `500`) and Jakarta Bean Validation (`@Valid`) field errors.
 
 ---
 
 ## 🛠️ Tech Stack
 
-### Backend
+### Backend (`MiniBankRestApi`)
 | Technology | Usage |
 |---|---|
-| Java 17 | Core language |
-| Spring Boot | Application framework |
-| Spring MVC | REST controllers |
-| Spring Security | Authentication & authorization |
-| Spring Data JPA | Database operations |
-| JWT (jjwt) | Token-based authentication |
-| OAuth2 | Google login |
-| MySQL | Relational database |
-| JUnit 5 + Mockito | Unit testing |
-| Maven | Build tool |
+| Java 21 | Core language |
+| Spring Boot 4.1.1 | Application framework |
+| Spring Web MVC | REST controllers |
+| Spring Security & OAuth2 Client | Stateless JWT filter chain, BCrypt, Google OAuth2 |
+| Spring Data JPA / Hibernate | ORM, JPQL, `SINGLE_TABLE` inheritance, `@Version` locking |
+| PostgreSQL | Relational database |
+| MapStruct | Compile-time Entity ↔ DTO mapping |
+| Jakarta Bean Validation | DTO request validation (`@Valid`) |
+| JJWT (`0.12.6`) | JWT generation & verification |
+| OpenPDF (`2.0.3`) | PDF transaction statement export |
+| Gradle 9.6.0 | Multi-module build tool (with JaCoCo coverage) |
+| JUnit 5 + Mockito | Unit testing (**107 tests**) |
 
-### Frontend
+### Frontend (`MiniBankClient`)
 | Technology | Usage |
 |---|---|
 | HTML5 / CSS3 | Page structure and styling |
-| JavaScript (ES6+) | API calls, DOM manipulation |
-| Bootstrap 5.3 | Responsive UI components |
-| Bootstrap Icons | Icon library |
-| Fetch API | HTTP requests to REST backend |
+| Vanilla JavaScript (ES6+) | `fetch` API calls, safe DOM rendering (`textContent`) |
+| Bootstrap 5.3 + Bootstrap Icons | Responsive UI components |
 
 ---
 
 ## 🏗️ Architecture
 
-```
+```text
 MiniBankRestApi/
-└── src/main/java/com/company/
-    ├── MiniBankByUsingSpring/          ← Core module (shared)
-    │   ├── entity/                     ← JPA entities (Customers, Accounts, Transaction...)
-    │   ├── repository/                 ← Spring Data JPA repositories
-    │   ├── service/
-    │   │   ├── inter/                  ← Service interfaces
-    │   │   └── impl/                   ← Service implementations
-    │   ├── exception/                  ← Custom exceptions
-    │   └── util/                       ← Utility classes (IdentifierUtil...)
-    │
-    └── MiniBankWebAppByUsingRest/      ← REST API module
-        ├── controller/                 ← REST controllers
-        ├── dto/                        ← Data Transfer Objects
-        ├── mapper/                     ← Entity ↔ DTO mappers
-        └── security/                   ← JWT filter, JwtUtil, UserDetailsService
-
-MiniBankClient/
-└── MiniBankWebAppByUsingRestClient/
-    ├── index.html
-    ├── login.html
-    ├── register.html
-    ├── customer.html       ← Dashboard
-    ├── accounts.html
-    ├── account-detail.html
-    ├── money-transfer.html
-    ├── transaction-history.html
-    ├── open-new-account.html
-    └── assets/
-        └── css/
+├── settings.gradle
+├── gradlew / gradlew.bat
+├── MiniBankByUsingSpring/                   ← Core domain module
+│   └── src/main/java/com/company/MiniBankByUsingSpring/
+│       ├── accounts/                        ← Accounts (SINGLE_TABLE), Checking/Savings, AccountService
+│       ├── config/                          ← TimeConfig (injectable Clock bean)
+│       ├── customers/                       ← Customers, Person (@MappedSuperclass), CustomerService
+│       ├── transaction/                     ← Transaction, IdempotencyRecord, IdempotencyService
+│       ├── exception/                       ← Custom domain exceptions
+│       └── util/                            ← IdentifierUtil (IBAN & customer ID generation)
+│
+└── MiniBankWebAppByUsingRest/               ← REST API & Security module
+    └── src/main/java/com/company/MiniBankWebAppByUsingRest/
+        ├── account/                         ← AccountsRestController, DTOs, AccountsMapper
+        ├── auth/                            ← LoginRestController, RegisterRestController, RegisterDTO
+        ├── common/dto/                      ← Generic ApiResponse<T>
+        ├── customer/                        ← CustomersRestController, ChangePasswordDTO, CustomersMapper
+        ├── exception/                       ← GlobalExceptionHandler (@RestControllerAdvice), ErrorResponseDTO
+        ├── security/                        ← SecurityConfig, JwtRequestFilter, JwtUtil, OAuth2 handlers
+        └── transaction/                     ← MoneyTransferRestController, TransactionHistoryRestController,
+                                               TransactionHistoryQueryService, TransactionPdfExportService
 ```
 
 ---
@@ -102,10 +111,9 @@ MiniBankClient/
 
 ### Prerequisites
 
-- Java 17+
-- MySQL 8+
-- Maven 3.8+
-- Any modern browser (for the client)
+- **Java 21+**
+- **PostgreSQL 15+**
+- **Gradle Wrapper** (included in the repository — no separate Gradle install required)
 
 ### 1. Clone the repositories
 
@@ -114,78 +122,98 @@ git clone https://github.com/alimamedzada/MiniBankRestApi.git
 git clone https://github.com/alimamedzada/MiniBankClient.git
 ```
 
-### 2. Configure the database
+### 2. Configure PostgreSQL
 
-Create a MySQL database:
+Create the database in PostgreSQL:
 
 ```sql
-CREATE DATABASE minibank_db;
+CREATE DATABASE minibank;
 ```
 
-Update `application.properties` in the backend:
+Create or update `MiniBankWebAppByUsingRest/src/main/resources/application.properties`:
 
 ```properties
-spring.datasource.url=jdbc:mysql://localhost:3306/minibank_db
-spring.datasource.username=your_username
-spring.datasource.password=your_password
+server.port=8080
+server.servlet.context-path=/minibankrest
+
+spring.datasource.url=jdbc:postgresql://localhost:5432/minibank
+spring.datasource.username=postgres
+spring.datasource.password=YOUR_DB_PASSWORD
+spring.datasource.driver-class-name=org.postgresql.Driver
+
 spring.jpa.hibernate.ddl-auto=update
 
-jwt.secret=your_jwt_secret_key
+jwt.secret=YOUR_BASE64_OR_32_PLUS_CHAR_JWT_SECRET
+jwt.expiration-ms=1200000
+
+app.frontend.url=http://localhost:8081
+
+spring.security.oauth2.client.registration.google.client-id=YOUR_GOOGLE_CLIENT_ID
+spring.security.oauth2.client.registration.google.client-secret=YOUR_GOOGLE_CLIENT_SECRET
+spring.security.oauth2.client.registration.google.scope=profile,email
 ```
 
 ### 3. Run the backend
 
 ```bash
-cd MiniBankRestApi/MiniBankByUsingRest
-mvn spring-boot:run
+cd MiniBankRestApi
+./gradlew :MiniBankWebAppByUsingRest:bootRun
 ```
 
-The API will be available at: `http://localhost:8080/minibankrest`
+*(On Windows PowerShell/CMD, use `.\gradlew.bat :MiniBankWebAppByUsingRest:bootRun`.)*
 
-### 4. Run the frontend
+The REST API will be available at: `http://localhost:8080/minibankrest`
 
-Open `MiniBankClient/MiniBankWebAppByUsingRestClient/index.html` directly in your browser, or serve it with a simple HTTP server:
+### 4. Run the frontend client
 
 ```bash
 cd MiniBankClient/MiniBankWebAppByUsingRestClient
-npx serve .
+./gradlew bootRun
 ```
+
+*(On Windows PowerShell/CMD, use `.\gradlew.bat bootRun`.)*
+
+The web client will be available at: `http://localhost:8081/minibankrestclient`
 
 ---
 
 ## 📡 API Endpoints
 
 ### Authentication
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/authenticate` | Login — returns JWT token |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/authenticate` | Public | Authenticate with username/password and receive a JWT |
+| `POST` | `/register` | Public | Register a new customer (`201 Created`, 8+ char password) |
+| `GET` | `/oauth2/authorization/google` | Public | Sign in via Google OAuth2 |
 
-### Customer
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/customer` | Get current customer dashboard data |
+### Customer & Profile
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/customer` | Bearer JWT | Get customer profile, `hasLocalPassword`, total balance, and recent transactions |
+| `POST` | `/change-password` | Bearer JWT | Change local password (or set initial local password for Google OAuth2 users) |
 
 ### Accounts
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/accounts` | Get all accounts with total balance |
-| GET | `/accounts/{id}` | Get account details by ID |
-| POST | `/create-new-account` | Open a new Checking or Savings account |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/accounts` | Bearer JWT | List all owned accounts and total balance |
+| `GET` | `/accounts/{id}` | Bearer JWT | Get account details (owner-only; returns `403` on unauthorized access) |
+| `POST` | `/create-new-account` | Bearer JWT | Open a new Checking or Savings account (`0.00` or funded via `sourceAccountId`) |
 
 ### Transfers
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/money-transfer` | Get transfer page data (accounts + history) |
-| POST | `/transfer-process` | Execute a money transfer |
-| POST | `/quick-transfer-process` | Quick transfer from dashboard |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/money-transfer` | Bearer JWT | Get transfer page data (owned accounts + recent recipients) |
+| `POST` | `/transfer-process` | Bearer JWT | Execute an internal/external transfer (supports `Idempotency-Key` header) |
+| `POST` | `/quick-transfer-process` | Bearer JWT | Execute a quick transfer preferring Checking accounts (supports `Idempotency-Key`) |
 
-### Transactions
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/transaction-history` | Get filtered transaction history |
+### Transaction History & Export
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `GET` | `/transaction-history` | Bearer JWT | Get filtered transaction history (`keyword`, `type`, `date`) |
+| `GET` | `/transaction-history/export/pdf` | Bearer JWT | Export filtered transaction history as a downloadable PDF statement |
 
-**Query params for `/transaction-history`:**
-- `keyword` — search by IBAN or description
+**Query parameters for `/transaction-history` & `/transaction-history/export/pdf`:**
+- `keyword` — search by recipient IBAN or description
 - `type` — `INCOMING`, `OUTGOING`, `INTERNAL`, or `ALL`
 - `date` — filter by date (`yyyy-MM-dd`)
 
@@ -193,33 +221,27 @@ npx serve .
 
 ## 🧪 Tests
 
-Unit tests are written with **JUnit 5** and **Mockito** for all three service layers.
+The project includes **107 unit tests** written with **JUnit 5** and **Mockito** across both modules:
 
 ```bash
-mvn test
+./gradlew test
 ```
 
-### Test Coverage
+*(On Windows: `.\gradlew.bat test`)*
 
-| Test Class | Methods Tested |
-|---|---|
-| `AccountServiceTest` | `findAccountById`, `updateAccount`, `findAllByCustomerId`, `deleteAccount`, `showAccounts`, `createAccount`, `deposit`, `withdraw`, `transfer`, `quickTransfer` |
-| `CustomerServiceTest` | `addCustomer`, `updateCustomer`, `deleteCustomerById`, `getCustomerById`, `findCustomerByUsername`, `getAllCustomers`, `getTotalBalance` |
-| `TransactionServiceTest` | `createTransaction`, `getTransactionsByAccountId`, `addTransaction`, `deleteTransaction`, `updateTransaction`, `getAllTransactions`, `getTransactionsByCustomerId`, `getRecentTransactionsByCustomerId` |
-
-Notable testing techniques used:
-- `Mockito.mockStatic()` for testing static utility methods
-- Custom exception assertions (`InsufficientBalanceException`, `InvalidAccountException`, `InvalidAmountException`)
-- Verify call counts with `Mockito.verify(..., times(n))`
+### Test Suites
+- **Core Module (`MiniBankByUsingSpring`):** `AccountServiceTest`, `CustomerServiceTest`, `TransactionServiceTest`, `IdempotencyServiceTest`
+- **REST & Security Module (`MiniBankWebAppByUsingRest`):** `AccountsRestControllerTest`, `LoginRestControllerTest`, `RegisterRestControllerTest`, `CustomersRestControllerTest`, `MoneyTransferRestControllerTest`, `TransactionHistoryRestControllerTest`, `TransactionHistoryQueryServiceTest`, `TransactionPdfExportServiceTest`, `TransactionDTOTest`, `ApiResponseTest`, `GlobalExceptionHandlerTest`, `JwtRequestFilterTest`, `JwtUtilTest`, `MyUserDetailsServiceTest`, `OAuth2LoginSuccessHandlerTest`
 
 ---
 
-## 🔐 Security
+## 🔐 Security Highlights
 
-- Passwords are stored using **BCrypt** hashing
-- All endpoints (except `/api/authenticate` and `/register`) require a valid **JWT Bearer token**
-- Token is validated on every request via a custom JWT filter
-- **OAuth2** (Google login) is also supported
+- **BCrypt** password hashing with random BCrypt passwords for OAuth2-only accounts
+- **Stateless JWT** authentication enforced on all endpoints except `/api/authenticate`, `/register`, `/login/**`, and `/oauth2/**`
+- **IDOR Prevention:** Account details, transfers, and funded account creation verify resource ownership against `Principal`
+- **Strict CORS** restricted to the configured client origin with explicit `Idempotency-Key`, `Idempotency-Replayed`, and `Content-Disposition` headers
+- **XSS Prevention** on the client via `textContent` / DOM APIs instead of unsafe `innerHTML`
 
 ---
 
