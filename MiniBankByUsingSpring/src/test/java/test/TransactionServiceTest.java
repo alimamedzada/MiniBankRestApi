@@ -16,6 +16,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -140,5 +142,20 @@ class TransactionServiceTest {
         assertThrows(InvalidAuthenticationException.class,
                 () -> transactionService.getCustomerRecentTransactions(principal));
         verify(transactionRepository, never()).findAllByCustomerId(anyString(), any());
+    }
+
+    @Test
+    void getDailyWithdrawnAmount_ShouldQueryFullDayRangeAndFallbackToZero() {
+        LocalDate date = LocalDate.of(2027, 1, 1);
+        LocalDateTime start = LocalDateTime.of(2027, 1, 1, 0, 0);
+        LocalDateTime end = LocalDateTime.of(2027, 1, 2, 0, 0);
+
+        when(transactionRepository.sumOutgoingAmountByAccountAndDateRange("SAV-1", start, end))
+                .thenReturn(new BigDecimal("140.50"));
+
+        assertEquals(0, new BigDecimal("140.50")
+                .compareTo(transactionService.getDailyWithdrawnAmount("SAV-1", date)));
+        assertEquals(0, BigDecimal.ZERO.compareTo(transactionService.getDailyWithdrawnAmount(null, date)));
+        assertEquals(0, BigDecimal.ZERO.compareTo(transactionService.getDailyWithdrawnAmount("SAV-1", null)));
     }
 }

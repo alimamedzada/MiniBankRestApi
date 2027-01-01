@@ -38,6 +38,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
             Customers newCustomer = new Customers();
             newCustomer.setUsername(email);
             newCustomer.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
+            newCustomer.setHasLocalPassword(false);
 
             String fullName = oa2User.getAttribute("name");
             if (fullName != null && !fullName.isBlank()) {

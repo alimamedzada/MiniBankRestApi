@@ -3,7 +3,7 @@ package com.company.MiniBankWebAppByUsingRest.auth.controller;
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
 import com.company.MiniBankWebAppByUsingRest.auth.dto.RegisterDTO;
-import com.company.MiniBankWebAppByUsingRest.auth.dto.ResponseDTO;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import jakarta.validation.Valid;
@@ -30,7 +30,7 @@ public class RegisterRestController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<ResponseDTO> addCustomer(@Valid @RequestBody RegisterDTO rDto) {
+    public ResponseEntity<ApiResponse<CustomersDTO>> addCustomer(@Valid @RequestBody RegisterDTO rDto) {
         if (cService.findCustomerByUsername(rDto.getUsername()) != null) {
             throw new IllegalStateException("Username is already taken.");
         }
@@ -45,6 +45,6 @@ public class RegisterRestController {
 
         CustomersDTO createdDto = cMapper.toDto(customer);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ResponseDTO.of(createdDto, "The customer has been successfully added."));
+                .body(ApiResponse.of(createdDto, "The customer has been successfully added."));
     }
 }

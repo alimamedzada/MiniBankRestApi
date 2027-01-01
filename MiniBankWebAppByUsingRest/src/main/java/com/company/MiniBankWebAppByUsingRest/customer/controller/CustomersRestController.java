@@ -4,10 +4,10 @@ import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.ChangePasswordDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomerResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
-import com.company.MiniBankWebAppByUsingRest.customer.dto.ResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.TransactionDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.mapper.TransactionMapper;
@@ -45,7 +45,7 @@ public class CustomersRestController {
     }
 
     @GetMapping("/customer")
-    public ResponseEntity<ResponseDTO> showCustomerPage(Principal principal) {
+    public ResponseEntity<ApiResponse<CustomerResponseDTO>> showCustomerPage(Principal principal) {
         Customers customerEntity = getAuthenticatedCustomer(principal);
 
         CustomersDTO customer = cMapper.toDto(customerEntity);
@@ -69,25 +69,32 @@ public class CustomersRestController {
         crDto.setTotalBalance(totalBalance);
         crDto.setTransactions(transactions);
 
-        return ResponseEntity.ok(ResponseDTO.of(crDto));
+        return ResponseEntity.ok(ApiResponse.of(crDto));
     }
 
     @PostMapping("/change-password")
-    public ResponseEntity<ResponseDTO> changePassword(
+    public ResponseEntity<ApiResponse<Void>> changePassword(
             @Valid @RequestBody ChangePasswordDTO dto, Principal principal) {
         Customers customer = getAuthenticatedCustomer(principal);
 
-        if (!passwordEncoder.matches(dto.getOldPassword(), customer.getPassword())) {
-            throw new InvalidAuthenticationException("Current password is incorrect.");
-        }
-
-        if (passwordEncoder.matches(dto.getNewPassword(), customer.getPassword())) {
-            throw new IllegalArgumentException("New password must be different from the current password.");
+        if (customer.isHasLocalPassword()) {
+            if (dto.getOldPassword() == null || dto.getOldPassword().isBlank()) {
+                throw new IllegalArgumentException("Current password is required.");
+            }
+            if (!passwordEncoder.matches(dto.getOldPassword(), customer.getPassword())) {
+                throw new InvalidAuthenticationException("Current password is incorrect.");
+            }
+            if (passwordEncoder.matches(dto.getNewPassword(), customer.getPassword())) {
+                throw new IllegalArgumentException("New password must be different from the current password.");
+            }
+            cService.changePassword(customer.getUsername(), passwordEncoder.encode(dto.getNewPassword()));
+            return ResponseEntity.ok(ApiResponse.of(null, "Password changed successfully!"));
         }
 
         cService.changePassword(customer.getUsername(), passwordEncoder.encode(dto.getNewPassword()));
-
-        return ResponseEntity.ok(ResponseDTO.of(null, "Password changed successfully!"));
+        return ResponseEntity.ok(ApiResponse.of(
+                null,
+                "Password set successfully! You can now also sign in with your email and password."));
     }
 
     private Customers getAuthenticatedCustomer(Principal principal) {

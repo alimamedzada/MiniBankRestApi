@@ -6,7 +6,6 @@ import jakarta.validation.constraints.Size;
 
 public class ChangePasswordDTO {
 
-    @NotBlank(message = "Current password cannot be blank!")
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String oldPassword;
 

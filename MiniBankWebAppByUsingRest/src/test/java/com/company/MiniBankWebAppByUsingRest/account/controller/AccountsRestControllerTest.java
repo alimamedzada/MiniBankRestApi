@@ -6,8 +6,9 @@ import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountServiceIn
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
 import com.company.MiniBankWebAppByUsingRest.account.dto.AccountsDTO;
-import com.company.MiniBankWebAppByUsingRest.account.dto.ResponseDTO;
+import com.company.MiniBankWebAppByUsingRest.account.dto.CreateAccountDTO;
 import com.company.MiniBankWebAppByUsingRest.account.mapper.AccountsMapper;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -62,7 +63,7 @@ class AccountsRestControllerTest {
         when(accountService.findAccountById(accountId)).thenReturn(account);
         when(accountsMapper.toDto(account)).thenReturn(expectedDto);
 
-        ResponseEntity<ResponseDTO> response = accountsRestController.getAccountDetails(accountId, principal);
+        ResponseEntity<ApiResponse<AccountsDTO>> response = accountsRestController.getAccountDetails(accountId, principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertNotNull(response.getBody());
@@ -105,5 +106,53 @@ class AccountsRestControllerTest {
                 () -> accountsRestController.getAccountDetails(accountId, principal));
 
         verify(accountsMapper, never()).toDto(any());
+    }
+
+    @Test
+    void openAccount_ShouldDelegateToService_WhenZeroBalance() {
+        Customers customer = new Customers();
+        customer.setCustomerId("CUST-1");
+        customer.setUsername("john_doe");
+
+        CreateAccountDTO dto = new CreateAccountDTO();
+        dto.setAccountType("SAVINGS");
+        dto.setBalance(BigDecimal.ZERO);
+
+        Principal principal = () -> "john_doe";
+        when(customerService.findCustomerByUsername("john_doe")).thenReturn(customer);
+
+        ResponseEntity<ApiResponse<Void>> response = accountsRestController.openAccount(dto, principal);
+
+        assertEquals(HttpStatus.CREATED, response.getStatusCode());
+        verify(accountService).openAccountForCustomer(customer, "SAVINGS", BigDecimal.ZERO, null);
+    }
+
+    @Test
+    void openAccount_ShouldThrowAccessDeniedException_WhenSourceAccountBelongsToAnotherUser() {
+        Customers authenticatedUser = new Customers();
+        authenticatedUser.setCustomerId("CUST-1");
+        authenticatedUser.setUsername("john_doe");
+
+        Customers victim = new Customers();
+        victim.setCustomerId("CUST-2");
+        victim.setUsername("victim_user");
+
+        Accounts victimAccount = new CheckingAccount(new BigDecimal("1000.00"));
+        victimAccount.setId("VICTIM_IBAN");
+        victimAccount.setCustomer(victim);
+
+        CreateAccountDTO dto = new CreateAccountDTO();
+        dto.setAccountType("CHECKING");
+        dto.setBalance(new BigDecimal("200.00"));
+        dto.setSourceAccountId("VICTIM_IBAN");
+
+        Principal principal = () -> "john_doe";
+        when(customerService.findCustomerByUsername("john_doe")).thenReturn(authenticatedUser);
+        when(accountService.findAccountById("VICTIM_IBAN")).thenReturn(victimAccount);
+
+        assertThrows(AccessDeniedException.class,
+                () -> accountsRestController.openAccount(dto, principal));
+
+        verify(accountService, never()).openAccountForCustomer(any(), any(), any(), any());
     }
 }

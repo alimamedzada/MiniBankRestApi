@@ -32,7 +32,7 @@ public class Accounts implements Serializable {
     @JoinColumn(name = "customer_id", referencedColumnName = "customer_id")
     private Customers customer;
 
-    @OneToMany(mappedBy = "fromAccount", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "fromAccount", fetch = FetchType.LAZY)
     private List<Transaction> transactions;
 
     @Version
@@ -100,6 +100,22 @@ public class Accounts implements Serializable {
 
     public void setVersion(Long version) {
         this.version = version;
+    }
+
+    public boolean requiresDailyWithdrawalHistory() {
+        return false;
+    }
+
+    public BigDecimal calculateWithdrawalFee(BigDecimal amount) {
+        return BigDecimal.ZERO;
+    }
+
+    public void validateWithdrawalTime(LocalDateTime now) {
+        // Default: withdrawals are permitted 24/7 (e.g. CheckingAccount)
+    }
+
+    public void validateDailyWithdrawalLimit(BigDecimal amount, BigDecimal todayWithdrawn) {
+        // Default: no daily percentage withdrawal limit (e.g. CheckingAccount)
     }
 
     @Override

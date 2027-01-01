@@ -1,7 +1,7 @@
 package com.company.MiniBankWebAppByUsingRest.auth.controller;
 
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
-import com.company.MiniBankWebAppByUsingRest.auth.dto.ResponseDTO;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.security.AuthenticationRequest;
 import com.company.MiniBankWebAppByUsingRest.security.JwtUtil;
 import org.junit.jupiter.api.Test;
@@ -43,7 +43,7 @@ class LoginRestControllerTest {
                 .thenReturn(authenticated);
         when(jwtUtil.generateToken("john_doe")).thenReturn("jwt-token");
 
-        ResponseEntity<ResponseDTO> response = loginRestController.createAuthenticationToken(request);
+        ResponseEntity<ApiResponse<String>> response = loginRestController.createAuthenticationToken(request);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertNotNull(response.getBody());

@@ -5,8 +5,11 @@ import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountServiceIn
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
-import com.company.MiniBankWebAppByUsingRest.account.dto.*;
+import com.company.MiniBankWebAppByUsingRest.account.dto.AccountsDTO;
+import com.company.MiniBankWebAppByUsingRest.account.dto.AccountsResponseDTO;
+import com.company.MiniBankWebAppByUsingRest.account.dto.CreateAccountDTO;
 import com.company.MiniBankWebAppByUsingRest.account.mapper.AccountsMapper;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import jakarta.validation.Valid;
@@ -36,7 +39,7 @@ public class AccountsRestController {
     }
 
     @GetMapping("/accounts")
-    public ResponseEntity<ResponseDTO> getAccountsPage(Principal principal) {
+    public ResponseEntity<ApiResponse<AccountsResponseDTO>> getAccountsPage(Principal principal) {
         Customers customerEntity = getAuthenticatedCustomer(principal);
         CustomersDTO customer = cMapper.toDto(customerEntity);
 
@@ -47,11 +50,11 @@ public class AccountsRestController {
         asDto.setAccounts(list);
         asDto.setTotalBalance(totalBalance);
 
-        return ResponseEntity.ok(ResponseDTO.of(asDto));
+        return ResponseEntity.ok(ApiResponse.of(asDto));
     }
 
     @GetMapping("/accounts/{id}")
-    public ResponseEntity<ResponseDTO> getAccountDetails(
+    public ResponseEntity<ApiResponse<AccountsDTO>> getAccountDetails(
             @PathVariable @NotBlank(message = "Account ID cannot be blank!") String id,
             Principal principal) {
 
@@ -65,19 +68,34 @@ public class AccountsRestController {
 
         AccountsDTO accountDto = aMapper.toDto(account);
 
-        return ResponseEntity.ok(ResponseDTO.of(accountDto));
+        return ResponseEntity.ok(ApiResponse.of(accountDto));
     }
 
     @PostMapping("/create-new-account")
-    public ResponseEntity<ResponseDTO> openAccount(
+    public ResponseEntity<ApiResponse<Void>> openAccount(
             @Valid @RequestBody CreateAccountDTO cadto, Principal principal) {
         Customers customer = getAuthenticatedCustomer(principal);
 
-        Accounts acc = aService.createAccount(cadto.getAccountType(), cadto.getBalance());
-        aService.addAccountToCustomer(customer, acc);
+        if (cadto.getBalance() != null
+                && cadto.getBalance().compareTo(BigDecimal.ZERO) > 0
+                && cadto.getSourceAccountId() != null
+                && !cadto.getSourceAccountId().isBlank()) {
+            Accounts sourceAccount = aService.findAccountById(cadto.getSourceAccountId().trim());
+            if (sourceAccount.getCustomer() == null
+                    || !principal.getName().equals(sourceAccount.getCustomer().getUsername())) {
+                throw new AccessDeniedException("You do not have permission to transfer from this account.");
+            }
+        }
+
+        aService.openAccountForCustomer(
+                customer,
+                cadto.getAccountType(),
+                cadto.getBalance(),
+                cadto.getSourceAccountId()
+        );
 
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ResponseDTO.of(null, "New Account has been successfully created!"));
+                .body(ApiResponse.of(null, "New Account has been successfully created!"));
     }
 
     private Customers getAuthenticatedCustomer(Principal principal) {

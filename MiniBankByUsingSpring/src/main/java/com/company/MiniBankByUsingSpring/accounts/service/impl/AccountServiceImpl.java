@@ -11,15 +11,20 @@ import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountOperation
 import com.company.MiniBankByUsingSpring.accounts.service.inter.AccountServiceInter;
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.repository.CustomerRepository;
+import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
 import com.company.MiniBankByUsingSpring.transaction.entity.Transaction;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @Transactional
@@ -28,13 +33,16 @@ public class AccountServiceImpl implements AccountServiceInter, AccountOperation
     private final TransactionServiceInter transactionService;
     private final CustomerRepository cRepo;
     private final AccountRepository aRepo;
+    private final Clock clock;
 
     public AccountServiceImpl(TransactionServiceInter transactionService,
                               CustomerRepository cRepo,
-                              AccountRepository aRepo) {
+                              AccountRepository aRepo,
+                              Clock clock) {
         this.transactionService = transactionService;
         this.cRepo = cRepo;
         this.aRepo = aRepo;
+        this.clock = clock != null ? clock : Clock.systemDefaultZone();
     }
 
     @Override
@@ -55,11 +63,67 @@ public class AccountServiceImpl implements AccountServiceInter, AccountOperation
     }
 
     @Override
+    public Accounts openAccountForCustomer(
+            Customers customer,
+            String accountType,
+            BigDecimal initialDeposit,
+            String sourceAccountId) {
+        if (customer == null) {
+            throw new InvalidAuthenticationException("Customer not found!");
+        }
+        if (initialDeposit != null && initialDeposit.compareTo(BigDecimal.ZERO) < 0) {
+            throw new InvalidAmountException("Initial deposit cannot be negative!");
+        }
+
+        Accounts newAccount = createAccount(accountType, BigDecimal.ZERO);
+
+        if (initialDeposit == null || initialDeposit.compareTo(BigDecimal.ZERO) == 0) {
+            addAccountToCustomer(customer, newAccount);
+            return newAccount;
+        }
+
+        if (sourceAccountId == null || sourceAccountId.isBlank()) {
+            throw new IllegalArgumentException(
+                    "A source account is required when opening an account with an initial deposit.");
+        }
+
+        Accounts sourceAccount = findAccountById(sourceAccountId.trim());
+        if (sourceAccount.getCustomer() == null
+                || customer.getCustomerId() == null
+                || !customer.getCustomerId().equals(sourceAccount.getCustomer().getCustomerId())) {
+            throw new IllegalArgumentException("Source account does not belong to the authenticated customer.");
+        }
+
+        BigDecimal fee = sourceAccount.calculateWithdrawalFee(initialDeposit);
+        withdraw(sourceAccount, initialDeposit);
+        deposit(newAccount, initialDeposit);
+        addAccountToCustomer(customer, newAccount);
+
+        String description = "Initial deposit to new account";
+        if (fee.compareTo(BigDecimal.ZERO) > 0) {
+            description = description + " (Fee: " + fee + " AZN)";
+        }
+        Transaction tx = transactionService.createTransaction(
+                sourceAccount, newAccount.getId(), initialDeposit, description);
+        transactionService.addTransaction(tx);
+
+        return newAccount;
+    }
+
+    @Override
     public boolean deleteAccount(String id) {
-        if (!aRepo.existsById(id)) {
+        Optional<Accounts> accountOpt = aRepo.findById(id);
+        if (accountOpt.isEmpty()) {
             return false;
         }
-        aRepo.deleteById(id);
+        Accounts account = accountOpt.get();
+        if (account.getBalance() != null && account.getBalance().compareTo(BigDecimal.ZERO) > 0) {
+            throw new IllegalStateException("Cannot delete an account with a remaining balance.");
+        }
+        if (transactionService.hasTransactionsForAccount(id)) {
+            throw new IllegalStateException("Cannot delete an account with existing transaction history.");
+        }
+        aRepo.delete(account);
         return true;
     }
 
@@ -105,11 +169,30 @@ public class AccountServiceImpl implements AccountServiceInter, AccountOperation
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new InvalidAmountException("The amount must be greater than zero!");
         }
-        if (amount.compareTo(acc.getBalance()) > 0) {
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        acc.validateWithdrawalTime(now);
+
+        BigDecimal fee = acc.calculateWithdrawalFee(amount);
+        BigDecimal totalDeduction = amount.add(fee);
+
+        if (totalDeduction.compareTo(acc.getBalance()) > 0) {
+            if (fee.compareTo(BigDecimal.ZERO) > 0) {
+                throw new InsufficientBalanceException(
+                        "Insufficient balance! Required (including " + fee + " AZN fee): "
+                                + totalDeduction + ", available: " + acc.getBalance());
+            }
             throw new InsufficientBalanceException(
                     "Insufficient balance! Available balance: " + acc.getBalance());
         }
-        acc.setBalance(acc.getBalance().subtract(amount));
+
+        if (acc.requiresDailyWithdrawalHistory()) {
+            BigDecimal todayWithdrawn = transactionService.getDailyWithdrawnAmount(
+                    acc.getId(), now.toLocalDate());
+            acc.validateDailyWithdrawalLimit(amount, todayWithdrawn);
+        }
+
+        acc.setBalance(acc.getBalance().subtract(totalDeduction));
     }
 
     @Override
@@ -127,14 +210,23 @@ public class AccountServiceImpl implements AccountServiceInter, AccountOperation
         Accounts fromAcc = findAccountById(from);
         Accounts toAcc = findAccountById(to);
 
+        BigDecimal fee = fromAcc.calculateWithdrawalFee(amount);
         withdraw(fromAcc, amount);
         deposit(toAcc, amount);
+
+        String effectiveDescription = description;
+        if (fee.compareTo(BigDecimal.ZERO) > 0) {
+            String baseDescription = (description == null || description.isBlank())
+                    ? "Savings Transfer"
+                    : description.trim();
+            effectiveDescription = baseDescription + " (Fee: " + fee + " AZN)";
+        }
 
         Transaction t = transactionService.createTransaction(
                 fromAcc,
                 to,
                 amount,
-                description
+                effectiveDescription
         );
         transactionService.addTransaction(t);
 
@@ -149,13 +241,12 @@ public class AccountServiceImpl implements AccountServiceInter, AccountOperation
 
         List<Accounts> accounts = aRepo.findAllByCustomerId(customerId);
 
-        Accounts sourceAccount = null;
-        for (Accounts acc : accounts) {
-            if (!acc.getId().equals(toIban) && acc.getBalance().compareTo(amount) >= 0) {
-                sourceAccount = acc;
-                break;
-            }
-        }
+        Accounts sourceAccount = accounts.stream()
+                .filter(acc -> !acc.getId().equals(toIban))
+                .filter(acc -> acc.getBalance().compareTo(amount.add(acc.calculateWithdrawalFee(amount))) >= 0)
+                .min(Comparator.comparing(Accounts::requiresDailyWithdrawalHistory))
+                .orElse(null);
+
         if (sourceAccount != null) {
             transfer(sourceAccount.getId(), toIban, amount, "Quick Transfer");
         } else {

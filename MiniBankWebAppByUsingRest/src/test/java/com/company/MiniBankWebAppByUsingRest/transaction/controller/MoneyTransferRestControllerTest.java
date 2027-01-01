@@ -10,11 +10,11 @@ import com.company.MiniBankByUsingSpring.transaction.entity.Transaction;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.IdempotencyResult;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.IdempotencyServiceInter;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.MoneyTransferResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.QuickTransferDTO;
-import com.company.MiniBankWebAppByUsingRest.transaction.dto.ResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.TransactionDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.mapper.TransactionMapper;
 import org.junit.jupiter.api.Test;
@@ -92,10 +92,11 @@ class MoneyTransferRestControllerTest {
         when(accountService.findAccountsWithCustomerByIds(Set.of("IBAN_R1", "IBAN_EXTERNAL")))
                 .thenReturn(List.of(recipientAcc1));
 
-        ResponseEntity<ResponseDTO> response = moneyTransferRestController.showMoneyTransferPage(principal);
+        ResponseEntity<ApiResponse<MoneyTransferResponseDTO>> response = moneyTransferRestController.showMoneyTransferPage(principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
-        MoneyTransferResponseDTO body = (MoneyTransferResponseDTO) response.getBody().getObj();
+        assertNotNull(response.getBody());
+        MoneyTransferResponseDTO body = response.getBody().getObj();
         assertEquals("Ali", body.getTransactionList().get(0).getRecipientName());
         assertEquals("Aliyev", body.getTransactionList().get(0).getRecipientSurname());
         assertNull(body.getTransactionList().get(1).getRecipientName());
@@ -126,7 +127,7 @@ class MoneyTransferRestControllerTest {
                 .thenReturn(IdempotencyResult.acquired());
         when(accountService.findAccountById("IBAN_FROM")).thenReturn(fromAcc);
 
-        ResponseEntity<ResponseDTO> response = moneyTransferRestController.transferMoney(dto, "idem-123", principal);
+        ResponseEntity<ApiResponse<TransactionDTO>> response = moneyTransferRestController.transferMoney(dto, "idem-123", principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("false", response.getHeaders().getFirst("Idempotency-Replayed"));
@@ -147,7 +148,7 @@ class MoneyTransferRestControllerTest {
         when(idempotencyService.tryAcquireLock("idem-123", "john_doe", "/transfer-process", "hash-1"))
                 .thenReturn(IdempotencyResult.replayed(200, "The transfer process has been successfully completed."));
 
-        ResponseEntity<ResponseDTO> response = moneyTransferRestController.transferMoney(dto, "idem-123", principal);
+        ResponseEntity<ApiResponse<TransactionDTO>> response = moneyTransferRestController.transferMoney(dto, "idem-123", principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("true", response.getHeaders().getFirst("Idempotency-Replayed"));
@@ -198,7 +199,7 @@ class MoneyTransferRestControllerTest {
         when(idempotencyService.resolveExistingRecord("idem-race", "john_doe", "hash-1"))
                 .thenReturn(IdempotencyResult.replayed(200, "The transfer process has been successfully completed."));
 
-        ResponseEntity<ResponseDTO> response = moneyTransferRestController.transferMoney(dto, "idem-race", principal);
+        ResponseEntity<ApiResponse<TransactionDTO>> response = moneyTransferRestController.transferMoney(dto, "idem-race", principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("true", response.getHeaders().getFirst("Idempotency-Replayed"));
@@ -245,7 +246,7 @@ class MoneyTransferRestControllerTest {
         when(idempotencyService.tryAcquireLock("q-key", "john_doe", "/quick-transfer-process", "quick-hash"))
                 .thenReturn(IdempotencyResult.acquired());
 
-        ResponseEntity<ResponseDTO> response = moneyTransferRestController.quickTransferMoney(dto, "q-key", principal);
+        ResponseEntity<ApiResponse<QuickTransferDTO>> response = moneyTransferRestController.quickTransferMoney(dto, "q-key", principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("CUST-REAL", dto.getCustomerId());

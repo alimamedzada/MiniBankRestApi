@@ -1,8 +1,8 @@
 package com.company.MiniBankWebAppByUsingRest.transaction.controller;
 
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
-import com.company.MiniBankWebAppByUsingRest.transaction.dto.ResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.TransactionDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.TransactionHistoryResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.service.inter.TransactionHistoryQueryServiceInter;
@@ -43,7 +43,7 @@ class TransactionHistoryRestControllerTest {
         when(historyQueryService.getFilteredHistory("john_doe", "coffee", "2026-05-10", "outgoing"))
                 .thenReturn(expected);
 
-        ResponseEntity<ResponseDTO> response = transactionHistoryRestController.showTransactionHistoryPage(
+        ResponseEntity<ApiResponse<TransactionHistoryResponseDTO>> response = transactionHistoryRestController.showTransactionHistoryPage(
                 "coffee", "2026-05-10", "outgoing", principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());

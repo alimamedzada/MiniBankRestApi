@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -119,5 +121,26 @@ public class TransactionServiceImpl implements TransactionServiceInter {
             throw new InvalidAuthenticationException("Customer not found!");
         }
         return getRecentTransactionsByCustomerId(customer.getCustomerId(), 5);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BigDecimal getDailyWithdrawnAmount(String accountId, LocalDate date) {
+        if (accountId == null || accountId.isBlank() || date == null) {
+            return BigDecimal.ZERO;
+        }
+        LocalDateTime startOfDay = date.atStartOfDay();
+        LocalDateTime endOfDay = date.plusDays(1).atStartOfDay();
+        BigDecimal sum = tRepository.sumOutgoingAmountByAccountAndDateRange(accountId, startOfDay, endOfDay);
+        return sum != null ? sum : BigDecimal.ZERO;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasTransactionsForAccount(String accountId) {
+        if (accountId == null || accountId.isBlank()) {
+            return false;
+        }
+        return tRepository.existsByAccountId(accountId);
     }
 }

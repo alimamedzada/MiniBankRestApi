@@ -24,6 +24,9 @@ public class Customers extends Person implements Serializable {
     @Basic(optional = false)
     @Column(name = "password")
     private String password;
+
+    @Column(name = "has_local_password", nullable = false, columnDefinition = "boolean default true")
+    private boolean hasLocalPassword = true;
     @OneToMany(mappedBy = "customer", cascade = CascadeType.ALL)
     private List<Accounts> accounts = new ArrayList<>();
 
@@ -57,6 +60,14 @@ public class Customers extends Person implements Serializable {
 
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    public boolean isHasLocalPassword() {
+        return hasLocalPassword;
+    }
+
+    public void setHasLocalPassword(boolean hasLocalPassword) {
+        this.hasLocalPassword = hasLocalPassword;
     }
 
     public List<Accounts> getAccounts() {

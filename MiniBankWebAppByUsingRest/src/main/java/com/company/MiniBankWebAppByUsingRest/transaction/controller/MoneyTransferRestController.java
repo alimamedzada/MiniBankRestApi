@@ -9,9 +9,12 @@ import com.company.MiniBankByUsingSpring.transaction.service.inter.IdempotencyRe
 import com.company.MiniBankByUsingSpring.transaction.service.inter.IdempotencyServiceInter;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
 import com.company.MiniBankWebAppByUsingRest.account.dto.AccountsDTO;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
-import com.company.MiniBankWebAppByUsingRest.transaction.dto.*;
+import com.company.MiniBankWebAppByUsingRest.transaction.dto.MoneyTransferResponseDTO;
+import com.company.MiniBankWebAppByUsingRest.transaction.dto.QuickTransferDTO;
+import com.company.MiniBankWebAppByUsingRest.transaction.dto.TransactionDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.mapper.TransactionMapper;
 import jakarta.validation.Valid;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -56,7 +59,7 @@ public class MoneyTransferRestController {
     }
 
     @GetMapping("/money-transfer")
-    public ResponseEntity<ResponseDTO> showMoneyTransferPage(Principal principal) {
+    public ResponseEntity<ApiResponse<MoneyTransferResponseDTO>> showMoneyTransferPage(Principal principal) {
         Customers customerEntity = getAuthenticatedCustomer(principal);
         CustomersDTO customer = cMapper.toDto(customerEntity);
         List<AccountsDTO> accList = customer.getAccounts();
@@ -85,11 +88,11 @@ public class MoneyTransferRestController {
         mtrDto.setCustomer(customer);
         mtrDto.setTransactionList(listT);
 
-        return ResponseEntity.ok(ResponseDTO.of(mtrDto));
+        return ResponseEntity.ok(ApiResponse.of(mtrDto));
     }
 
     @PostMapping("/transfer-process")
-    public ResponseEntity<ResponseDTO> transferMoney(
+    public ResponseEntity<ApiResponse<TransactionDTO>> transferMoney(
             @Valid @RequestBody TransactionDTO tDto,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             Principal principal) {
@@ -129,7 +132,7 @@ public class MoneyTransferRestController {
     }
 
     @PostMapping("/quick-transfer-process")
-    public ResponseEntity<ResponseDTO> quickTransferMoney(
+    public ResponseEntity<ApiResponse<QuickTransferDTO>> quickTransferMoney(
             @Valid @RequestBody QuickTransferDTO dto,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             Principal principal) {
@@ -153,16 +156,16 @@ public class MoneyTransferRestController {
         );
     }
 
-    private ResponseEntity<ResponseDTO> executeIdempotently(
+    private <T> ResponseEntity<ApiResponse<T>> executeIdempotently(
             String idempotencyKey,
             String username,
             String endpoint,
             String requestHash,
-            Object payload,
+            T payload,
             Runnable action) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             action.run();
-            return ResponseEntity.ok(ResponseDTO.of(payload, TRANSFER_SUCCESS_MESSAGE));
+            return ResponseEntity.ok(ApiResponse.of(payload, TRANSFER_SUCCESS_MESSAGE));
         }
 
         IdempotencyResult lockResult;
@@ -178,7 +181,7 @@ public class MoneyTransferRestController {
                     : TRANSFER_SUCCESS_MESSAGE;
             return ResponseEntity.status(lockResult.responseStatus())
                     .header(IDEMPOTENCY_REPLAYED_HEADER, "true")
-                    .body(ResponseDTO.of(payload, message));
+                    .body(ApiResponse.of(payload, message));
         }
 
         try {
@@ -187,7 +190,7 @@ public class MoneyTransferRestController {
                     idempotencyKey, username, HttpStatus.OK.value(), TRANSFER_SUCCESS_MESSAGE);
             return ResponseEntity.ok()
                     .header(IDEMPOTENCY_REPLAYED_HEADER, "false")
-                    .body(ResponseDTO.of(payload, TRANSFER_SUCCESS_MESSAGE));
+                    .body(ApiResponse.of(payload, TRANSFER_SUCCESS_MESSAGE));
         } catch (RuntimeException ex) {
             idempotencyService.releaseLock(idempotencyKey, username);
             throw ex;

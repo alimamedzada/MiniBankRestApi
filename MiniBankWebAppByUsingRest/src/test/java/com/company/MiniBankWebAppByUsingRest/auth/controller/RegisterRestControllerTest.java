@@ -3,9 +3,12 @@ package com.company.MiniBankWebAppByUsingRest.auth.controller;
 import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerServiceInter;
 import com.company.MiniBankWebAppByUsingRest.auth.dto.RegisterDTO;
-import com.company.MiniBankWebAppByUsingRest.auth.dto.ResponseDTO;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -14,6 +17,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -58,9 +63,11 @@ class RegisterRestControllerTest {
         when(passwordEncoder.encode("secret123")).thenReturn("$2a$10$encoded");
         when(customersMapper.toDto(entity)).thenReturn(createdDto);
 
-        ResponseEntity<ResponseDTO> response = registerRestController.addCustomer(registerDto);
+        ResponseEntity<ApiResponse<CustomersDTO>> response = registerRestController.addCustomer(registerDto);
 
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(createdDto, response.getBody().getObj());
         assertNull(entity.getCustomerId());
         assertEquals("$2a$10$encoded", entity.getPassword());
         verify(customerService).addCustomer(entity, "CHECKING");
@@ -79,5 +86,28 @@ class RegisterRestControllerTest {
 
         assertEquals("Username is already taken.", ex.getMessage());
         verify(customerService, never()).addCustomer(any(), anyString());
+    }
+
+    @Test
+    void registerDtoValidation_ShouldRequireAtLeastEightCharacterPassword() {
+        Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+
+        RegisterDTO dto = new RegisterDTO();
+        dto.setName("John");
+        dto.setSurname("Doe");
+        dto.setAzeid("AZE1234567");
+        dto.setAge(25);
+        dto.setUsername("john_doe");
+        dto.setAccountType("CHECKING");
+        dto.setPassword("short77"); // 7 characters -> should fail
+
+        Set<ConstraintViolation<RegisterDTO>> shortViolations = validator.validate(dto);
+        assertFalse(shortViolations.isEmpty());
+        assertTrue(shortViolations.stream()
+                .anyMatch(v -> "password".equals(v.getPropertyPath().toString())));
+
+        dto.setPassword("strong88"); // 8 characters -> should pass
+        Set<ConstraintViolation<RegisterDTO>> validViolations = validator.validate(dto);
+        assertTrue(validViolations.isEmpty());
     }
 }

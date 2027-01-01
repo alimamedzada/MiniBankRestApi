@@ -129,6 +129,7 @@ class CustomerServiceTest {
         customer.setCustomerId("CUST000001");
         customer.setUsername("john_doe");
         customer.setPassword("old_encoded");
+        customer.setHasLocalPassword(false);
 
         when(customerRepository.findCustomerByUsername("john_doe")).thenReturn(customer);
 
@@ -136,6 +137,7 @@ class CustomerServiceTest {
 
         assertTrue(result);
         assertEquals("new_encoded", customer.getPassword());
+        assertTrue(customer.isHasLocalPassword());
         verify(customerRepository).findCustomerByUsername("john_doe");
         verify(customerRepository, never()).findById(anyString());
         verify(customerRepository).save(customer);

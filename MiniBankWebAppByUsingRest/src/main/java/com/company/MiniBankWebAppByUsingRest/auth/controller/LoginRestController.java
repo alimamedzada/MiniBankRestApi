@@ -1,7 +1,7 @@
 package com.company.MiniBankWebAppByUsingRest.auth.controller;
 
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
-import com.company.MiniBankWebAppByUsingRest.auth.dto.ResponseDTO;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.security.AuthenticationRequest;
 import com.company.MiniBankWebAppByUsingRest.security.JwtUtil;
 import jakarta.validation.Valid;
@@ -26,7 +26,7 @@ public class LoginRestController {
     }
 
     @PostMapping("/api/authenticate")
-    public ResponseEntity<ResponseDTO> createAuthenticationToken(
+    public ResponseEntity<ApiResponse<String>> createAuthenticationToken(
             @Valid @RequestBody AuthenticationRequest authRequest) {
         final Authentication authentication;
         try {
@@ -42,6 +42,6 @@ public class LoginRestController {
 
         final String jwt = jwtUtil.generateToken(authentication.getName());
 
-        return ResponseEntity.ok(ResponseDTO.of(jwt, "JWT is created!"));
+        return ResponseEntity.ok(ApiResponse.of(jwt, "JWT is created!"));
     }
 }

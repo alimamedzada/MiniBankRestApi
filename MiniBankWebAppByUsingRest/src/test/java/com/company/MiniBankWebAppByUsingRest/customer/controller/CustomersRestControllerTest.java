@@ -7,10 +7,10 @@ import com.company.MiniBankByUsingSpring.customers.service.inter.CustomerService
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
 import com.company.MiniBankByUsingSpring.transaction.entity.Transaction;
 import com.company.MiniBankByUsingSpring.transaction.service.inter.TransactionServiceInter;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.ChangePasswordDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomerResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.dto.CustomersDTO;
-import com.company.MiniBankWebAppByUsingRest.customer.dto.ResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.customer.mapper.CustomersMapper;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.TransactionDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.mapper.TransactionMapper;
@@ -93,11 +93,11 @@ class CustomersRestControllerTest {
         when(transactionService.resolveTransactionType(otherIban, myIban, customerEntity.getAccounts()))
                 .thenReturn("INCOMING");
 
-        ResponseEntity<ResponseDTO> response = customersRestController.showCustomerPage(principal);
+        ResponseEntity<ApiResponse<CustomerResponseDTO>> response = customersRestController.showCustomerPage(principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertNotNull(response.getBody());
-        CustomerResponseDTO body = (CustomerResponseDTO) response.getBody().getObj();
+        CustomerResponseDTO body = response.getBody().getObj();
         assertEquals(customerDto, body.getCustomer());
         assertEquals(0, new BigDecimal("500.00").compareTo(body.getTotalBalance()));
         assertEquals("OUTGOING", body.getTransactions().get(0).getTransactionType());
@@ -138,7 +138,7 @@ class CustomersRestControllerTest {
         when(passwordEncoder.matches("newSecret456", "$2a$10$oldHash")).thenReturn(false);
         when(passwordEncoder.encode("newSecret456")).thenReturn("$2a$10$newHash");
 
-        ResponseEntity<ResponseDTO> response = customersRestController.changePassword(dto, principal);
+        ResponseEntity<ApiResponse<Void>> response = customersRestController.changePassword(dto, principal);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("Password changed successfully!", response.getBody().getSuccessMessage());
@@ -183,6 +183,53 @@ class CustomersRestControllerTest {
         assertThrows(IllegalArgumentException.class,
                 () -> customersRestController.changePassword(dto, principal));
 
+        verify(customerService, never()).changePassword(anyString(), anyString());
+    }
+
+    @Test
+    void changePassword_ShouldSetPasswordWithoutOldPassword_WhenUserHasNoLocalPassword() {
+        Customers customer = new Customers();
+        customer.setUsername("google.user@gmail.com");
+        customer.setPassword("$2a$10$randomOAuthHash");
+        customer.setHasLocalPassword(false);
+
+        ChangePasswordDTO dto = new ChangePasswordDTO();
+        dto.setOldPassword(null);
+        dto.setNewPassword("newSecret456");
+
+        Principal principal = () -> "google.user@gmail.com";
+        when(customerService.findCustomerByUsername("google.user@gmail.com")).thenReturn(customer);
+        when(passwordEncoder.encode("newSecret456")).thenReturn("$2a$10$newHash");
+
+        ResponseEntity<ApiResponse<Void>> response = customersRestController.changePassword(dto, principal);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals("Password set successfully! You can now also sign in with your email and password.",
+                response.getBody().getSuccessMessage());
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
+        verify(customerService).changePassword("google.user@gmail.com", "$2a$10$newHash");
+    }
+
+    @Test
+    void changePassword_ShouldThrowBadRequest_WhenLocalUserOmitsOldPassword() {
+        Customers customer = new Customers();
+        customer.setUsername("john_doe");
+        customer.setPassword("$2a$10$oldHash");
+        customer.setHasLocalPassword(true);
+
+        ChangePasswordDTO dto = new ChangePasswordDTO();
+        dto.setOldPassword("   ");
+        dto.setNewPassword("newSecret456");
+
+        Principal principal = () -> "john_doe";
+        when(customerService.findCustomerByUsername("john_doe")).thenReturn(customer);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> customersRestController.changePassword(dto, principal));
+
+        assertEquals("Current password is required.", ex.getMessage());
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
         verify(customerService, never()).changePassword(anyString(), anyString());
     }
 }

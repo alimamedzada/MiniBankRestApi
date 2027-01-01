@@ -11,6 +11,8 @@ public interface AccountServiceInter {
 
     Accounts createAccount(String accountType, BigDecimal balance);
 
+    Accounts openAccountForCustomer(Customers customer, String accountType, BigDecimal initialDeposit, String sourceAccountId);
+
     boolean deleteAccount(String id);
 
     Accounts findAccountById(String id);

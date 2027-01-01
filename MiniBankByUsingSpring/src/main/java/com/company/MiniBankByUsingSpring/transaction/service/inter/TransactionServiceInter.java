@@ -5,6 +5,7 @@ import com.company.MiniBankByUsingSpring.customers.entity.Customers;
 import com.company.MiniBankByUsingSpring.transaction.entity.Transaction;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 public interface TransactionServiceInter {
@@ -27,5 +28,9 @@ public interface TransactionServiceInter {
     List<Transaction> getTransactionsByCustomerId(String customerId);
 
     List<Transaction> getRecentTransactionsByCustomerId(String customerId, int limit);
+
+    BigDecimal getDailyWithdrawnAmount(String accountId, LocalDate date);
+
+    boolean hasTransactionsForAccount(String accountId);
 
 }

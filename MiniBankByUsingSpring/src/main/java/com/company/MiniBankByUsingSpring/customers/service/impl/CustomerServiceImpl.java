@@ -101,6 +101,7 @@ public class CustomerServiceImpl implements CustomerServiceInter {
             throw new InvalidAuthenticationException("Customer not found!");
         }
         c.setPassword(encodedNewPassword);
+        c.setHasLocalPassword(true);
         cRepository.save(c);
         return true;
     }

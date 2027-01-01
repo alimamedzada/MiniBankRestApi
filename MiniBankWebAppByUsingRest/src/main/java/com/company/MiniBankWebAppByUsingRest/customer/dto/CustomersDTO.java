@@ -16,6 +16,7 @@ public class CustomersDTO {
     private String customerId;
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String accountType;
+    private boolean hasLocalPassword = true;
     private List<AccountsDTO> accounts = new ArrayList<>();
 
     public CustomersDTO() {
@@ -83,5 +84,13 @@ public class CustomersDTO {
 
     public void setAccountType(String accountType) {
         this.accountType = accountType;
+    }
+
+    public boolean isHasLocalPassword() {
+        return hasLocalPassword;
+    }
+
+    public void setHasLocalPassword(boolean hasLocalPassword) {
+        this.hasLocalPassword = hasLocalPassword;
     }
 }

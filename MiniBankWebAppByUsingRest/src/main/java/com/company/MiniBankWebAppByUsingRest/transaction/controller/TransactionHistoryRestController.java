@@ -1,7 +1,7 @@
 package com.company.MiniBankWebAppByUsingRest.transaction.controller;
 
 import com.company.MiniBankByUsingSpring.exception.InvalidAuthenticationException;
-import com.company.MiniBankWebAppByUsingRest.transaction.dto.ResponseDTO;
+import com.company.MiniBankWebAppByUsingRest.common.dto.ApiResponse;
 import com.company.MiniBankWebAppByUsingRest.transaction.dto.TransactionHistoryResponseDTO;
 import com.company.MiniBankWebAppByUsingRest.transaction.service.inter.TransactionHistoryQueryServiceInter;
 import com.company.MiniBankWebAppByUsingRest.transaction.service.inter.TransactionPdfExportServiceInter;
@@ -30,7 +30,7 @@ public class TransactionHistoryRestController {
     }
 
     @GetMapping("/transaction-history")
-    public ResponseEntity<ResponseDTO> showTransactionHistoryPage(
+    public ResponseEntity<ApiResponse<TransactionHistoryResponseDTO>> showTransactionHistoryPage(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String date,
             @RequestParam(required = false) String type,
@@ -38,7 +38,7 @@ public class TransactionHistoryRestController {
     ) {
         String username = extractAuthenticatedUsername(principal);
         TransactionHistoryResponseDTO thDto = historyQueryService.getFilteredHistory(username, keyword, date, type);
-        return ResponseEntity.ok(ResponseDTO.of(thDto));
+        return ResponseEntity.ok(ApiResponse.of(thDto));
     }
 
     @GetMapping(value = "/transaction-history/export/pdf", produces = MediaType.APPLICATION_PDF_VALUE)

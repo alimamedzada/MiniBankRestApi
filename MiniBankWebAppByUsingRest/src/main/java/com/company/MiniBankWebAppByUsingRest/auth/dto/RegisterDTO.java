@@ -24,7 +24,7 @@ public class RegisterDTO {
     private String username;
 
     @NotBlank(message = "Password cannot be blank!")
-    @Size(min = 6, message = "Password must be at least 6 characters long!")
+    @Size(min = 8, message = "Password must be at least 8 characters long!")
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
 
